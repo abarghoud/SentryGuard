@@ -8,7 +8,18 @@ import { apiUrlStore, virtualKeyStore } from '../../core/api';
 import { normalizeDomain } from '../../core/config/app-domain';
 import { appLogger } from '../../core/logging';
 import { getTeslaLoginUrlUseCase, getTeslaScopeChangeUrlUseCase, demoLoginUseCase } from '../../features/auth/di';
-import { extractMissingScopesFromCallbackUrl, extractTokenFromCallbackUrl } from './auth.helpers';
+import {
+  extractLoginFailureFromCallbackUrl,
+  extractMissingScopesFromCallbackUrl,
+  extractTokenFromCallbackUrl,
+  LoginFailure,
+} from './auth.helpers';
+
+const loginFailureMessageKeys: Record<LoginFailure, string> = {
+  [LoginFailure.Cancelled]: 'auth.error.cancelled',
+  [LoginFailure.Failed]: 'auth.error.failed',
+  [LoginFailure.PendingApproval]: 'auth.error.pendingApproval',
+};
 
 export interface UseAuthScreenParams {
   onAuthenticated(token: string): Promise<void>;
@@ -80,6 +91,16 @@ export function useAuthScreen({ onAuthenticated }: UseAuthScreenParams): UseAuth
           void WebBrowser.dismissBrowser();
         }
         setMissingScopes(missing);
+        return;
+      }
+
+      const failure = extractLoginFailureFromCallbackUrl(url);
+      if (failure) {
+        appLogger.warn('auth', 'Login callback reports a failure', failure);
+        if (Platform.OS === 'ios') {
+          void WebBrowser.dismissBrowser();
+        }
+        setMessage(t(loginFailureMessageKeys[failure]));
       }
     };
 
@@ -91,7 +112,7 @@ export function useAuthScreen({ onAuthenticated }: UseAuthScreenParams): UseAuth
     void Linking.getInitialURL().then(authenticateFromUrl);
     const subscription = Linking.addEventListener('url', ({ url }) => authenticateFromUrl(url));
     return () => subscription.remove();
-  }, [onAuthenticated]);
+  }, [onAuthenticated, t]);
 
   const openTeslaLogin = async (): Promise<void> => {
     try {

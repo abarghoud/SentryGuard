@@ -3,8 +3,11 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { Response } from 'express';
 import { CallbackController } from './callback.controller';
 import { AuthService } from './auth.service';
+import { MissingPermissionsException } from '../../common/exceptions/missing-permissions.exception';
+import { UserNotApprovedException } from '../../common/exceptions/user-not-approved.exception';
 
 describe('The CallbackController class', () => {
+  const fakeMobileRedirectUri = 'sentryguard://callback';
   let controller: CallbackController;
   let mockAuthService: MockProxy<AuthService>;
   let mockResponse: MockProxy<Response>;
@@ -197,6 +200,135 @@ describe('The CallbackController class', () => {
         expect(mockResponse.redirect).toHaveBeenCalledWith(
           expect.stringContaining(`/callback?error=${encodeURIComponent(expectedError)}`)
         );
+      });
+    });
+
+    describe('When the user is not approved yet', () => {
+      const fakeEmail = 'pending@tesla.com';
+
+      beforeEach(() => {
+        mockAuthService.exchangeCodeForTokens.mockRejectedValue(new UserNotApprovedException(fakeEmail));
+      });
+
+      describe('When the login started on the webapp', () => {
+        beforeEach(async () => {
+          await controller.handleTeslaCallback('test-code', 'web-state', 'en-US', '', '', '', mockResponse);
+        });
+
+        it('should redirect to the webapp waitlist with the email', () => {
+          expect(mockResponse.redirect).toHaveBeenCalledWith(
+            expect.stringMatching(new RegExp(`/waitlist\\?email=${encodeURIComponent(fakeEmail)}$`))
+          );
+        });
+      });
+
+      describe('When the login started on the mobile app', () => {
+        beforeEach(async () => {
+          mockAuthService.findMobileRedirectUri.calledWith('mobile-state').mockReturnValue(fakeMobileRedirectUri);
+
+          await controller.handleTeslaCallback('test-code', 'mobile-state', 'en-US', '', '', '', mockResponse);
+        });
+
+        it('should redirect to the mobile app with the user_not_approved error and without the email', () => {
+          expect(mockResponse.redirect).toHaveBeenCalledWith(`${fakeMobileRedirectUri}?error=user_not_approved`);
+        });
+      });
+    });
+
+    describe('When Tesla permissions are missing', () => {
+      beforeEach(() => {
+        mockAuthService.exchangeCodeForTokens.mockRejectedValue(
+          new MissingPermissionsException(['vehicle_device_data', 'offline_access'])
+        );
+      });
+
+      describe('When the login started on the webapp', () => {
+        beforeEach(async () => {
+          await controller.handleTeslaCallback('test-code', 'web-state', 'en-US', '', '', '', mockResponse);
+        });
+
+        it('should redirect to the webapp callback with the missing permissions message', () => {
+          expect(mockResponse.redirect).toHaveBeenCalledWith(
+            expect.stringContaining(
+              `/callback?error=${encodeURIComponent('Missing required permissions: vehicle_device_data, offline_access')}`
+            )
+          );
+        });
+      });
+
+      describe('When the login started on the mobile app', () => {
+        beforeEach(async () => {
+          mockAuthService.findMobileRedirectUri.calledWith('mobile-state').mockReturnValue(fakeMobileRedirectUri);
+
+          await controller.handleTeslaCallback('test-code', 'mobile-state', 'en-US', '', '', '', mockResponse);
+        });
+
+        it('should redirect to the mobile app with the missing scopes', () => {
+          expect(mockResponse.redirect).toHaveBeenCalledWith(
+            `${fakeMobileRedirectUri}?error=missing_permissions&missing=vehicle_device_data%2Coffline_access`
+          );
+        });
+      });
+    });
+
+    describe('When the login started on the mobile app and fails', () => {
+      describe('When Tesla returns an error param', () => {
+        beforeEach(async () => {
+          mockAuthService.findMobileRedirectUri.calledWith('mobile-state').mockReturnValue(fakeMobileRedirectUri);
+
+          await controller.handleTeslaCallback('', 'mobile-state', 'fr-FR', '', 'login_cancelled', '', mockResponse);
+        });
+
+        it('should redirect to the mobile app with the Tesla error', () => {
+          expect(mockResponse.redirect).toHaveBeenCalledWith(`${fakeMobileRedirectUri}?error=login_cancelled`);
+        });
+      });
+
+      describe('When the error params try to smuggle a token into the deep link', () => {
+        beforeEach(async () => {
+          mockAuthService.findMobileRedirectUri.calledWith('mobile-state').mockReturnValue(fakeMobileRedirectUri);
+
+          await controller.handleTeslaCallback(
+            '',
+            'mobile-state',
+            'en-US',
+            '',
+            'x#token=attacker&token=attacker',
+            '&token=attacker',
+            mockResponse
+          );
+        });
+
+        it('should encode them so the deep link carries no token', () => {
+          expect(mockResponse.redirect).toHaveBeenCalledWith(
+            `${fakeMobileRedirectUri}?error=x%23token%3Dattacker%26token%3Dattacker&error_description=%26token%3Dattacker`
+          );
+        });
+      });
+
+      describe('When the code is missing', () => {
+        beforeEach(async () => {
+          mockAuthService.findMobileRedirectUri.calledWith('mobile-state').mockReturnValue(fakeMobileRedirectUri);
+
+          await controller.handleTeslaCallback('', 'mobile-state', 'en-US', '', '', '', mockResponse);
+        });
+
+        it('should redirect to the mobile app with the missing_parameters error', () => {
+          expect(mockResponse.redirect).toHaveBeenCalledWith(`${fakeMobileRedirectUri}?error=missing_parameters`);
+        });
+      });
+
+      describe('When the authentication fails unexpectedly', () => {
+        beforeEach(async () => {
+          mockAuthService.exchangeCodeForTokens.mockRejectedValue(new Error('Tesla authentication failed'));
+          mockAuthService.findMobileRedirectUri.calledWith('mobile-state').mockReturnValue(fakeMobileRedirectUri);
+
+          await controller.handleTeslaCallback('test-code', 'mobile-state', 'en-US', '', '', '', mockResponse);
+        });
+
+        it('should redirect to the mobile app with a generic error instead of the internal message', () => {
+          expect(mockResponse.redirect).toHaveBeenCalledWith(`${fakeMobileRedirectUri}?error=authentication_failed`);
+        });
       });
     });
   });

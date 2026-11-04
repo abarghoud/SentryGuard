@@ -2,9 +2,15 @@ import { Controller, Get, Query, Logger, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { AuthService } from './auth.service';
+import { LoginCallbackError } from './enums/login-callback-error.enum';
 import { ThrottleOptions } from '../../config/throttle.config';
 import { MissingPermissionsException } from '../../common/exceptions/missing-permissions.exception';
 import { UserNotApprovedException } from '../../common/exceptions/user-not-approved.exception';
+
+interface CallbackFailure {
+  mobileQuery: string;
+  webPath: string;
+}
 
 @Controller('callback')
 export class CallbackController {
@@ -12,10 +18,6 @@ export class CallbackController {
 
   constructor(private readonly authService: AuthService) {}
 
-  /**
-   * Endpoint de callback OAuth Tesla
-   * GET /callback/auth?code=xxx&state=xxx&locale=en-US&issuer=xxx
-   */
   @Throttle(ThrottleOptions.publicSensitive())
   @Get('auth')
   async handleTeslaCallback(
@@ -32,78 +34,130 @@ export class CallbackController {
 
     if (error) {
       this.logger.log(`ℹ️ Tesla OAuth returned an error: ${error} - ${errorDescription}`);
-      const webappUrl = process.env.WEBAPP_URL || 'http://localhost:4200';
-      const params = new URLSearchParams({ error });
-      if (errorDescription) {
-        params.set('error_description', errorDescription);
-      }
-      res.redirect(`${webappUrl}/callback?${params.toString()}`);
+      this.redirectAfterFailure(res, state, this.describeTeslaError(error, errorDescription));
       return;
     }
 
     if (!code || !state) {
       this.logger.error('❌ Missing code or state in callback');
-      const webappUrl = process.env.WEBAPP_URL || 'http://localhost:4200';
-      res.redirect(`${webappUrl}/callback?error=missing_parameters`);
+      this.redirectAfterFailure(res, state, this.describeMissingParameters());
       return;
     }
 
+    await this.authenticate(code, state, res);
+  }
 
-
+  private async authenticate(code: string, state: string, res: Response): Promise<void> {
     try {
-      const { jwt, mobileRedirectUri, userId } = await this.authService.exchangeCodeForTokens(
-        code,
-        state
-      );
+      const { jwt, mobileRedirectUri, userId } = await this.authService.exchangeCodeForTokens(code, state);
 
       this.logger.log(`✅ Authentication successful for user: ${userId}`);
-      this.logger.log(`🔐 JWT token generated for secure session`);
-
-      if (mobileRedirectUri) {
-        const redirectUrl = `${mobileRedirectUri}#token=${encodeURIComponent(jwt)}`;
-        res.redirect(redirectUrl);
-        return;
-      }
-
-      const webappUrl = process.env.WEBAPP_URL || 'http://localhost:4200';
-
-      res.cookie('sentryguard_temp_token', jwt, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        path: '/auth/session',
-        maxAge: 60 * 1000,
-      });
-
-      res.redirect(`${webappUrl}/callback`);
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-
-      if (error instanceof UserNotApprovedException) {
-        this.logger.log(`User added to waitlist: ${error.email}`);
-        const webappUrl = process.env.WEBAPP_URL || 'http://localhost:4200';
-        const redirectUrl = `${webappUrl}/waitlist?email=${encodeURIComponent(error.email)}`;
-        res.redirect(redirectUrl);
-        return;
-      }
-
-      if (error instanceof MissingPermissionsException && error.mobileRedirectUri) {
-        this.logger.log('↩️ Redirecting missing-permissions error back to the mobile app');
-        const params = new URLSearchParams({
-          error: 'missing_permissions',
-          missing: error.missingScopes.join(','),
-        });
-        res.redirect(`${error.mobileRedirectUri}?${params.toString()}`);
-        return;
-      }
-
-      if (!(error instanceof MissingPermissionsException)) {
-        this.logger.error('❌ Error processing callback:', errorMessage);
-      }
-
-      const webappUrl = process.env.WEBAPP_URL || 'http://localhost:4200';
-      const redirectUrl = `${webappUrl}/callback?error=${encodeURIComponent(errorMessage)}`;
-      res.redirect(redirectUrl);
+      this.redirectAfterSuccess(res, jwt, mobileRedirectUri);
+    } catch (exception: unknown) {
+      this.logAuthenticationFailure(exception);
+      this.redirectAfterFailure(res, state, this.describeAuthenticationFailure(exception));
     }
+  }
+
+  private redirectAfterSuccess(res: Response, jwt: string, mobileRedirectUri?: string): void {
+    if (mobileRedirectUri) {
+      res.redirect(`${mobileRedirectUri}#token=${encodeURIComponent(jwt)}`);
+      return;
+    }
+
+    res.cookie('sentryguard_temp_token', jwt, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/auth/session',
+      maxAge: 60 * 1000,
+    });
+    res.redirect(`${this.getWebappUrl()}/callback`);
+  }
+
+  private redirectAfterFailure(res: Response, state: string, failure: CallbackFailure): void {
+    const mobileRedirectUri = this.authService.findMobileRedirectUri(state);
+
+    if (mobileRedirectUri) {
+      this.logger.log('↩️ Redirecting the login error back to the mobile app');
+      res.redirect(`${mobileRedirectUri}?${failure.mobileQuery}`);
+      return;
+    }
+
+    res.redirect(`${this.getWebappUrl()}${failure.webPath}`);
+  }
+
+  private describeTeslaError(error: string, errorDescription: string): CallbackFailure {
+    const params = new URLSearchParams({ error });
+
+    if (errorDescription) {
+      params.set('error_description', errorDescription);
+    }
+
+    return { mobileQuery: params.toString(), webPath: `/callback?${params.toString()}` };
+  }
+
+  private describeMissingParameters(): CallbackFailure {
+    const query = this.buildErrorQuery(LoginCallbackError.MissingParameters);
+
+    return { mobileQuery: query, webPath: `/callback?${query}` };
+  }
+
+  private describeAuthenticationFailure(exception: unknown): CallbackFailure {
+    if (exception instanceof UserNotApprovedException) {
+      return this.describeUnapprovedUser(exception.email);
+    }
+
+    if (exception instanceof MissingPermissionsException) {
+      return this.describeMissingPermissions(exception);
+    }
+
+    return this.describeUnexpectedFailure(this.extractErrorMessage(exception));
+  }
+
+  private describeUnapprovedUser(email: string): CallbackFailure {
+    return {
+      mobileQuery: this.buildErrorQuery(LoginCallbackError.UserNotApproved),
+      webPath: `/waitlist?email=${encodeURIComponent(email)}`,
+    };
+  }
+
+  private describeMissingPermissions(exception: MissingPermissionsException): CallbackFailure {
+    const mobileParams = new URLSearchParams({
+      error: LoginCallbackError.MissingPermissions,
+      missing: exception.missingScopes.join(','),
+    });
+
+    return { mobileQuery: mobileParams.toString(), webPath: `/callback?error=${encodeURIComponent(exception.message)}` };
+  }
+
+  private describeUnexpectedFailure(errorMessage: string): CallbackFailure {
+    return {
+      mobileQuery: this.buildErrorQuery(LoginCallbackError.AuthenticationFailed),
+      webPath: `/callback?error=${encodeURIComponent(errorMessage)}`,
+    };
+  }
+
+  private logAuthenticationFailure(exception: unknown): void {
+    if (exception instanceof UserNotApprovedException) {
+      this.logger.log(`User added to waitlist: ${exception.email}`);
+      return;
+    }
+
+    if (!(exception instanceof MissingPermissionsException)) {
+      this.logger.error('❌ Error processing callback:', this.extractErrorMessage(exception));
+    }
+  }
+
+  private buildErrorQuery(error: LoginCallbackError): string {
+    return new URLSearchParams({ error }).toString();
+  }
+
+  private extractErrorMessage(exception: unknown): string {
+    return exception instanceof Error ? exception.message : 'Unknown error';
+  }
+
+  private getWebappUrl(): string {
+    return process.env.WEBAPP_URL || 'http://localhost:4200';
   }
 }

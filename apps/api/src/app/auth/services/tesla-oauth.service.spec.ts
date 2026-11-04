@@ -240,6 +240,13 @@ describe('The TeslaOAuthService class', () => {
         expect(result.userLocale).toBe('en');
       });
 
+      it('should verify the state signature with HS256 only', () => {
+        expect(mockJwtService.verify).toHaveBeenCalledWith(validState, {
+          algorithms: ['HS256'],
+          secret: 'test-oauth-state-secret',
+        });
+      });
+
       it('should call the Tesla token endpoint', () => {
         expect(mockedAxios.post).toHaveBeenCalledWith(
           'https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token',
@@ -367,6 +374,90 @@ describe('The TeslaOAuthService class', () => {
         await expect(
           service.authenticateWithCode('test-code', 'expired-state')
         ).rejects.toThrow(UnauthorizedException);
+      });
+    });
+  });
+
+  describe('The findMobileRedirectUri() method', () => {
+    const mobileState = 'mobile-state';
+
+    describe('When the state carries an allowed mobile redirect URI', () => {
+      let result: string | undefined;
+
+      beforeEach(() => {
+        mockJwtService.verify.mockReturnValueOnce({
+          mobileRedirectUri: 'sentryguard://callback',
+          type: 'oauth_state',
+          userLocale: 'en',
+          nonce: 'test-nonce',
+        });
+
+        result = service.findMobileRedirectUri(mobileState);
+      });
+
+      it('should return the mobile redirect URI', () => {
+        expect(result).toBe('sentryguard://callback');
+      });
+
+      it('should verify the HS256 state signature while accepting an expired state', () => {
+        expect(mockJwtService.verify).toHaveBeenCalledWith(mobileState, {
+          algorithms: ['HS256'],
+          ignoreExpiration: true,
+          secret: 'test-oauth-state-secret',
+        });
+      });
+    });
+
+    describe('When the state comes from the webapp', () => {
+      it('should return undefined', () => {
+        expect(service.findMobileRedirectUri(mobileState)).toBeUndefined();
+      });
+    });
+
+    describe('When the state carries a redirect URI that is not allowed', () => {
+      const originalEnv = process.env.NODE_ENV;
+
+      beforeEach(() => {
+        process.env.NODE_ENV = 'production';
+        mockJwtService.verify.mockReturnValueOnce({
+          mobileRedirectUri: 'https://example.com/callback',
+          type: 'oauth_state',
+          userLocale: 'en',
+          nonce: 'test-nonce',
+        });
+      });
+
+      afterEach(() => {
+        process.env.NODE_ENV = originalEnv;
+      });
+
+      it('should return undefined', () => {
+        expect(service.findMobileRedirectUri(mobileState)).toBeUndefined();
+      });
+    });
+
+    describe('When the token is not an OAuth state', () => {
+      beforeEach(() => {
+        mockJwtService.verify.mockReturnValueOnce({
+          mobileRedirectUri: 'sentryguard://callback',
+          type: 'session',
+        });
+      });
+
+      it('should return undefined', () => {
+        expect(service.findMobileRedirectUri(mobileState)).toBeUndefined();
+      });
+    });
+
+    describe('When the state signature is invalid', () => {
+      beforeEach(() => {
+        mockJwtService.verify.mockImplementationOnce(() => {
+          throw new Error('invalid signature');
+        });
+      });
+
+      it('should return undefined', () => {
+        expect(service.findMobileRedirectUri('forged-state')).toBeUndefined();
       });
     });
   });

@@ -134,16 +134,23 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
     state: string
   ): Promise<OAuthAuthenticationResult> {
     const validatedState = this.validateOAuthState(state);
-    try {
-      const tokens = await this.exchangeCodeForTokens(code);
-      const profile = await this.fetchUserProfile(tokens.access_token);
+    const tokens = await this.exchangeCodeForTokens(code);
+    const profile = await this.fetchUserProfile(tokens.access_token);
 
-      return { tokens, profile, userLocale: validatedState.userLocale, mobileRedirectUri: validatedState.mobileRedirectUri };
-    } catch (error) {
-      if (error instanceof MissingPermissionsException) {
-        error.mobileRedirectUri = validatedState.mobileRedirectUri;
-      }
-      throw error;
+    return { tokens, profile, userLocale: validatedState.userLocale, mobileRedirectUri: validatedState.mobileRedirectUri };
+  }
+
+  public findMobileRedirectUri(state: string): string | undefined {
+    try {
+      const decoded = this.jwtService.verify<StatePayload>(state, {
+        algorithms: ['HS256'],
+        ignoreExpiration: true,
+        secret: process.env.JWT_OAUTH_STATE_SECRET,
+      });
+
+      return decoded.type === 'oauth_state' ? this.resolveMobileRedirectUri(decoded.mobileRedirectUri) : undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -152,6 +159,7 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
       const secret = process.env.JWT_OAUTH_STATE_SECRET;
 
       const decoded = this.jwtService.verify<StatePayload>(state, {
+        algorithms: ['HS256'],
         secret,
       });
 

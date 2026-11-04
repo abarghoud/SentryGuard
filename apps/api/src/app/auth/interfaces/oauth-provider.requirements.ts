@@ -30,4 +30,5 @@ export interface OAuthProviderRequirements {
     code: string,
     state: string
   ): Promise<OAuthAuthenticationResult>;
+  findMobileRedirectUri(state: string): string | undefined;
 }
