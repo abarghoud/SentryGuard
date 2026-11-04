@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Provider as RollbarProvider } from '@rollbar/react';
-import { resolveRollbarClientToken } from '../core/api/api-client';
+import { fetchRollbarClientToken } from '../core/runtime-config/runtime-config';
 
 interface RuntimeRollbarProviderProps {
   children: React.ReactNode;
@@ -12,7 +12,7 @@ export default function RuntimeRollbarProvider({ children }: RuntimeRollbarProvi
   const [token, setToken] = useState<string | null>(null);
 
   useEffect(() => {
-    resolveRollbarClientToken().then(setToken);
+    fetchRollbarClientToken().then(setToken);
   }, []);
 
   if (!token) {

@@ -8,7 +8,7 @@ SentryGuard is a real-time Tesla vehicle monitoring and security alert system bu
 
 **Architecture**:
 - NestJS backend API (TypeORM + PostgreSQL + Kafka)
-- Next.js 16 frontend with App Router (SSR for SEO)
+- Next.js 16 public marketing site with App Router (SSR for SEO); the product itself is the mobile app
 - Expo / React Native mobile app (iOS, Android, Expo Web)
 - Tesla Fleet API integration for vehicle telemetry
 - Telegram Bot API **and mobile push (Expo)** for instant notifications
@@ -23,10 +23,10 @@ SentryGuard is a real-time Tesla vehicle monitoring and security alert system bu
 | Path | What it is | Stack | Test env |
 |------|-----------|-------|----------|
 | `apps/api` | Backend API + Kafka consumer | NestJS 11 + TypeORM + PostgreSQL | Jest (node) |
-| `apps/webapp` | Marketing site + dashboard | Next.js 16 App Router (SSR) | Jest (jsdom) |
+| `apps/webapp` | Public marketing site (no login, no dashboard) | Next.js 16 App Router (SSR) | Jest (jsdom) |
 | `apps/mobile` | iOS / Android / Expo Web client | Expo SDK 58 + React Native 0.88 + React Navigation | Jest (node) |
 | `libs/beta/domain` | `@sentryguard/beta-domain` — Tesla scopes + error-code enums | Pure TS | Jest |
-| `libs/telegram/domain` | `@sentryguard/telegram-domain` — Telegram-linking use-cases shared by web + mobile | Pure TS | Jest |
+| `libs/telegram/domain` | `@sentryguard/telegram-domain` — Telegram-linking use-cases used by the mobile app | Pure TS | Jest |
 | `libs/vehicles/domain` | `@sentryguard/vehicles-domain` — vehicle rules used by the mobile app (break-in detection settings) | Pure TS | Jest |
 | `fleet-telemetry/` | Dockerized Tesla Fleet Telemetry server (TLS ingest → Kafka) | Go + Docker | — |
 | `vehicle-command-proxy/` | Dockerized Tesla vehicle-command HTTP proxy (signs commands) | Go + Docker | — |
@@ -70,7 +70,7 @@ npx nx test api --coverage
 
 # Run a SINGLE test file
 npx jest <path/to/file.test.ts> -c apps/<app>/jest.config.js
-# e.g. npx jest src/components/VinMask.test.tsx -c apps/webapp/jest.config.js
+# e.g. npx jest src/components/home/StoreBadges.test.tsx -c apps/webapp/jest.config.js
 ```
 
 ### Linting & Code Quality
@@ -189,7 +189,7 @@ Devices register through `NotificationsController` (`POST/DELETE /notifications/
 - A break-in is a `CenterDisplay = Lock` event: a door handle pulled while no key is detected. Most of them are the owner whose phone key is detected late (10–60 s).
 - A `Lock` received while Sentry Mode is on (`Idle` or `Armed`, reported in the same message or, from `SentryModeStateTrackerService`'s 1 h history, the state at the `Lock`'s vehicle time) is ignored entirely, and checked again when the alert is due in case the messages were processed out of order: no notification, no counter-measure, not counted as a pull. Sentry `Idle` means Sentry is enabled but stood down because a key is near; on 2026-10-16, 59 of the 63 such `Lock`s were the owner (typically checking the door right after parking, before the car arms). Once `Armed`, the screen shows `Sentry` rather than `Lock`, and the Sentry alerts take over.
 - **Notification** (every owner of the VIN, every other `Lock`): sent after 5 s (`DEFAULT_BREAK_IN_REACTION_DELAY_SECONDS`, or the shortest reaction delay of a co-owner who enabled a counter-measure, if lower, so it never arrives after the horn), and cancelled if `Accessory`/`On`/`Driving` arrives with a vehicle timestamp at or after the `Lock`. `BREAK_IN_ALERT_CHECK_DELAY_MS` no longer exists.
-- **Counter-measures** (offensive response and auto-Sentry) follow two per-`Vehicle` settings, exposed in the mobile app only (the webapp is being phased out) through `@sentryguard/vehicles-domain`, and shown only when a counter-measure is enabled and the vehicle-commands scope is granted:
+- **Counter-measures** (offensive response and auto-Sentry) follow two per-`Vehicle` settings, exposed in the mobile app only through `@sentryguard/vehicles-domain`, and shown only when a counter-measure is enabled and the vehicle-commands scope is granted:
   - `break_in_sensitivity` (`BreakInSensitivity { SinglePull, RepeatedPulls }`, default `single_pull`): `repeated_pulls` only fires on the **second** `Lock` within 60 s (vehicle time); owner activity starts a new burst. `CenterDisplay` is emitted on change only, so two pulls are seen only when the screen went back to `Off` in between (about 7 s after a `Lock`, median measured on prod in Oct 2026, p90 14 s): faster pulls count as one.
   - `break_in_reaction_delay_seconds` (3 / 5 / 10 / 20 / 30 / 60, default 5): the counter-measures wait this long and are cancelled by owner activity since the first `Lock` of the burst.
 - When a counter-measure actually goes off (horn, fart or `set_sentry_mode`), `CounterMeasureNotifierService` queues a regular-priority notice for the group's users on `NotificationQueueService` (rate limit, shutdown drain, Kafka log context of the break-in), sent over push (`NotificationsService.sendCounterMeasurePush`, default sound) and Telegram (`TelegramService.sendCounterMeasureNotice`, retried on 429/5xx). It is not recorded as an `AlertEvent`.
@@ -208,6 +208,7 @@ Devices register through `NotificationsController` (`POST/DELETE /notifications/
 
 ### Authentication & Token Management
 - **OAuth 2.0 flow** with Tesla for user authentication (scopes `openid vehicle_device_data vehicle_cmds offline_access user_data`; CSRF via a signed `state` JWT)
+- **The callback (`GET /callback/auth`) only serves the mobile app**: it reads the app's redirect URI from the signed state (`AuthService.findMobileRedirectUri()`: HS256, expiration ignored, production allowlist `sentryguard://callback`) and returns there with `#token=<jwt>` or `?error=<LoginCallbackError>` (Tesla's own `error` is forwarded URL-encoded). A state without a mobile redirect URI sends the browser to `${WEBAPP_URL}/download` without exchanging the code. There is no cookie or web session exchange any more
 - **JWT tokens** for API authentication (managed by Passport.js), but **sessions are tracked server-side**: `UserSessionService` stores a SHA-256 hash of each JWT (`UserSession` entity), enforces **max 5 sessions/user**, and supports revocation
 - **Tesla access tokens** are stored ENCRYPTED in the database (using `ENCRYPTION_KEY`)
 - Token encryption/decryption is handled in **`apps/api/src/common/utils/crypto.util.ts`** (AES-256-GCM, key derived via `scryptSync`, random 12-byte IV, `iv:tag:cipher` hex; legacy two-part `iv:cipher` AES-256-CBC values are still decrypted as a fallback) — *not* in an `auth/services/token-encryption.service.ts` (that file does not exist)
@@ -238,25 +239,16 @@ Key entities:
 - `waitlist.entity.ts` - Pre-launch waitlist
 - `late-sentry-detection.entity.ts` - Late `Aware` waiting for their per-vehicle summary
 
-### Frontend Architecture (Next.js App Router)
-- **Server-Side Rendering** for SEO optimization. Two routing zones: public localized SSR pages under `src/app/[locale]/` (landing, faq, legal), and flat client pages for the auth/dashboard flow (`callback`, `consent`, `onboarding`, `dashboard/*`)
-- Locale redirect middleware is **`apps/webapp/src/proxy.ts`** (Next's `proxy` filename convention), keyed on a `locale` cookie / `accept-language`
-- Dashboard pages are in `apps/webapp/src/app/dashboard/`; client-side guards live in `dashboard/layout.tsx` (no auth → `/`, no consent → `/consent`, onboarding incomplete → `/onboarding`)
-- The auth hook is **`useAuthQuery`** in `apps/webapp/src/features/auth/` (there is **no** `src/lib/useAuth.ts`)
-- **API URL is resolved at runtime** via `/api/runtime-config` (a `force-dynamic` route reading `NEXT_PUBLIC_*` server env), so one Docker image is configured at deploy time. JWT is stored in `localStorage` (`jwt_token`)
-- State is **TanStack React Query v5** only (no Redux/Zustand). Error tracking is **Rollbar**
-- i18n via `react-i18next` (locales `en`/`fr` in `src/locales/<lng>/common.json`); SSR dictionary lookup in `src/core/i18n/server-i18n.tsx`
-- Tailwind CSS for styling (no CSS modules except `page.module.css`)
+### Marketing Site (Next.js App Router)
+- **The webapp is a public marketing site only.** The web dashboard and the web login were removed in December 2026: users sign in, configure and manage SentryGuard in the mobile app. Do not add authenticated pages or browser calls to the API here
+- **Server-Side Rendering** for SEO: localized pages under `src/app/[locale]/` (landing, faq, supporters, legal), plus `/download` (redirects to the App Store / Google Play by user agent, else to the landing's `#mobile-app` section). The former dashboard paths (`/dashboard/*`, `/onboarding`, `/consent`, `/callback`, `/revoked`, `/scopes-fix`, `/waitlist`) redirect to `/download` (`next.config.js`)
+- Locale redirect and CSP are set in **`apps/webapp/src/middleware.ts`** (`locale-proxy.ts`, `core/security/csp.ts`), keyed on a `locale` cookie / `accept-language`. The CSP `connect-src` allows no API origin: the browser never calls the API
+- The supporters data is fetched **server-side** from the API (`core/buymeacoffee/buymeacoffee.service.ts`, `NEXT_PUBLIC_API_URL`). The only client-side runtime config is the Rollbar client token (`/api/runtime-config`)
+- i18n via `react-i18next` (locales `en`/`fr` in `src/locales/<lng>/common.json`); SSR dictionary lookup in `src/core/i18n/server-i18n.tsx`. FAQ keys are referenced from `core/faq/faq-data.ts`, so `npx nx extract-i18n webapp` would drop them (`keepRemoved: false`): check its diff before keeping it
+- Tailwind CSS for styling
 
-### Mobile Menu Pattern
-The dashboard layout uses a **hamburger menu** for mobile (see `apps/webapp/src/app/dashboard/layout.tsx`):
-- Toggles between `max-h-0 opacity-0` (closed) and `max-h-screen opacity-100` (open)
-- Animated slide-down with `transition-all duration-300 ease-in-out`
-- Automatically closes when navigating (`setMobileMenuOpen(false)`)
-- Toggle button shows hamburger (☰) or close (×) icon
-
-### Clean Architecture on the Frontends (web + mobile share this)
-Both `apps/webapp` and `apps/mobile` organize feature code identically — read one and you understand the other:
+### Clean Architecture on the Mobile App
+`apps/mobile` organizes feature code like this:
 ```
 features/<domain>/
 ├── domain/          # entities, use-cases, *.requirements.ts interfaces
@@ -267,7 +259,7 @@ features/<domain>/
 - **Data layer**: a single hand-rolled `ApiClient` (`core/api/api-client.ts`) wraps `fetch`, attaches `Authorization: Bearer`, parses `ApiError`/`ScopeError`, and auto-refreshes once on `401` (`POST /auth/refresh-session`)
 - **State**: TanStack React Query v5 is the only server-state layer; query keys are per-feature; mutations invalidate their own key
 - **Demo mode**: a `'demo-token'` swaps real repositories for mock ones (`Dynamic*Repository` in each `di.ts`)
-- `libs/telegram/domain` (`@sentryguard/telegram-domain`) is the **shared** Telegram-linking contract consumed by both frontends
+- `libs/telegram/domain` (`@sentryguard/telegram-domain`) holds the Telegram-linking use-cases the mobile app applies
 - `libs/vehicles/domain` (`@sentryguard/vehicles-domain`) holds vehicle rules the mobile app applies (break-in sensitivity, reaction delays, defaults)
 
 ### Mobile App Architecture (Expo / React Native)
@@ -296,8 +288,7 @@ Critical environment variables:
 - **Late Sentry summary / Telegram pacing**: `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS`, `SENTRY_LATE_SUMMARY_SETTLE_SECONDS`, `SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS`, `TELEGRAM_CHAT_MIN_INTERVAL_MS`, `TELEGRAM_CHAT_MAX_WAIT_MS`, `TELEGRAM_STALLED_RETRY_DELAY_MS` (see Late Sentry Events and Notification Channels)
 
 ### WebApp (.env)
-- API URL is read **at runtime** through `/api/runtime-config`, not inlined at build time
-- Vars: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_VIRTUAL_KEY_PAIRING_URL`, `NEXT_PUBLIC_ROLLBAR_CLIENT_TOKEN`, `ROLLBAR_SERVER_TOKEN`, `NEXT_PUBLIC_DISCORD_URL`
+- Vars: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_API_URL` (server-side supporters fetch), `NEXT_PUBLIC_APP_STORE_URL`, `NEXT_PUBLIC_GOOGLE_PLAY_URL`, `NEXT_PUBLIC_ROLLBAR_CLIENT_TOKEN` (served at runtime by `/api/runtime-config`), `ROLLBAR_SERVER_TOKEN`, `NEXT_PUBLIC_CRISP_WEBSITE_ID`
 - `next.config.js` uses `output: 'standalone'` (Docker) and disables ESLint during build
 
 ### Mobile (.env.local)

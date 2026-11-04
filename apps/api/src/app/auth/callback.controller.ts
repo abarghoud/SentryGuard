@@ -7,11 +7,6 @@ import { ThrottleOptions } from '../../config/throttle.config';
 import { MissingPermissionsException } from '../../common/exceptions/missing-permissions.exception';
 import { UserNotApprovedException } from '../../common/exceptions/user-not-approved.exception';
 
-interface CallbackFailure {
-  mobileQuery: string;
-  webPath: string;
-}
-
 @Controller('callback')
 export class CallbackController {
   private readonly logger = new Logger(CallbackController.name);
@@ -32,110 +27,68 @@ export class CallbackController {
     this.logger.log('🔄 Receiving Tesla OAuth callback');
     this.logger.log(`📝 Locale: ${locale}, Issuer: ${issuer}`);
 
-    if (error) {
-      this.logger.log(`ℹ️ Tesla OAuth returned an error: ${error} - ${errorDescription}`);
-      this.redirectAfterFailure(res, state, this.describeTeslaError(error, errorDescription));
-      return;
-    }
-
-    if (!code || !state) {
-      this.logger.error('❌ Missing code or state in callback');
-      this.redirectAfterFailure(res, state, this.describeMissingParameters());
-      return;
-    }
-
-    await this.authenticate(code, state, res);
-  }
-
-  private async authenticate(code: string, state: string, res: Response): Promise<void> {
-    try {
-      const { jwt, mobileRedirectUri, userId } = await this.authService.exchangeCodeForTokens(code, state);
-
-      this.logger.log(`✅ Authentication successful for user: ${userId}`);
-      this.redirectAfterSuccess(res, jwt, mobileRedirectUri);
-    } catch (exception: unknown) {
-      this.logAuthenticationFailure(exception);
-      this.redirectAfterFailure(res, state, this.describeAuthenticationFailure(exception));
-    }
-  }
-
-  private redirectAfterSuccess(res: Response, jwt: string, mobileRedirectUri?: string): void {
-    if (mobileRedirectUri) {
-      res.redirect(`${mobileRedirectUri}#token=${encodeURIComponent(jwt)}`);
-      return;
-    }
-
-    res.cookie('sentryguard_temp_token', jwt, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/auth/session',
-      maxAge: 60 * 1000,
-    });
-    res.redirect(`${this.getWebappUrl()}/callback`);
-  }
-
-  private redirectAfterFailure(res: Response, state: string, failure: CallbackFailure): void {
     const mobileRedirectUri = this.authService.findMobileRedirectUri(state);
 
-    if (mobileRedirectUri) {
-      this.logger.log('↩️ Redirecting the login error back to the mobile app');
-      res.redirect(`${mobileRedirectUri}?${failure.mobileQuery}`);
+    if (!mobileRedirectUri) {
+      this.logger.warn('⚠️ Tesla OAuth callback without a mobile app redirect, sending the browser to the app download page');
+      res.redirect(`${this.getWebappUrl()}/download`);
       return;
     }
 
-    res.redirect(`${this.getWebappUrl()}${failure.webPath}`);
+    if (error) {
+      this.logger.log(`ℹ️ Tesla OAuth returned an error: ${error} - ${errorDescription}`);
+      this.redirectToApp(res, mobileRedirectUri, this.buildTeslaErrorQuery(error, errorDescription));
+      return;
+    }
+
+    if (!code) {
+      this.logger.error('❌ Missing code in callback');
+      this.redirectToApp(res, mobileRedirectUri, this.buildErrorQuery(LoginCallbackError.MissingParameters));
+      return;
+    }
+
+    await this.authenticate(code, state, mobileRedirectUri, res);
   }
 
-  private describeTeslaError(error: string, errorDescription: string): CallbackFailure {
+  private async authenticate(code: string, state: string, mobileRedirectUri: string, res: Response): Promise<void> {
+    try {
+      const { jwt, userId } = await this.authService.exchangeCodeForTokens(code, state);
+
+      this.logger.log(`✅ Authentication successful for user: ${userId}`);
+      res.redirect(`${mobileRedirectUri}#token=${encodeURIComponent(jwt)}`);
+    } catch (exception: unknown) {
+      this.logAuthenticationFailure(exception);
+      this.redirectToApp(res, mobileRedirectUri, this.describeAuthenticationFailure(exception));
+    }
+  }
+
+  private redirectToApp(res: Response, mobileRedirectUri: string, query: string): void {
+    res.redirect(`${mobileRedirectUri}?${query}`);
+  }
+
+  private buildTeslaErrorQuery(error: string, errorDescription: string): string {
     const params = new URLSearchParams({ error });
 
     if (errorDescription) {
       params.set('error_description', errorDescription);
     }
 
-    return { mobileQuery: params.toString(), webPath: `/callback?${params.toString()}` };
+    return params.toString();
   }
 
-  private describeMissingParameters(): CallbackFailure {
-    const query = this.buildErrorQuery(LoginCallbackError.MissingParameters);
-
-    return { mobileQuery: query, webPath: `/callback?${query}` };
-  }
-
-  private describeAuthenticationFailure(exception: unknown): CallbackFailure {
+  private describeAuthenticationFailure(exception: unknown): string {
     if (exception instanceof UserNotApprovedException) {
-      return this.describeUnapprovedUser(exception.email);
+      return this.buildErrorQuery(LoginCallbackError.UserNotApproved);
     }
 
     if (exception instanceof MissingPermissionsException) {
-      return this.describeMissingPermissions(exception);
+      return new URLSearchParams({
+        error: LoginCallbackError.MissingPermissions,
+        missing: exception.missingScopes.join(','),
+      }).toString();
     }
 
-    return this.describeUnexpectedFailure(this.extractErrorMessage(exception));
-  }
-
-  private describeUnapprovedUser(email: string): CallbackFailure {
-    return {
-      mobileQuery: this.buildErrorQuery(LoginCallbackError.UserNotApproved),
-      webPath: `/waitlist?email=${encodeURIComponent(email)}`,
-    };
-  }
-
-  private describeMissingPermissions(exception: MissingPermissionsException): CallbackFailure {
-    const mobileParams = new URLSearchParams({
-      error: LoginCallbackError.MissingPermissions,
-      missing: exception.missingScopes.join(','),
-    });
-
-    return { mobileQuery: mobileParams.toString(), webPath: `/callback?error=${encodeURIComponent(exception.message)}` };
-  }
-
-  private describeUnexpectedFailure(errorMessage: string): CallbackFailure {
-    return {
-      mobileQuery: this.buildErrorQuery(LoginCallbackError.AuthenticationFailed),
-      webPath: `/callback?error=${encodeURIComponent(errorMessage)}`,
-    };
+    return this.buildErrorQuery(LoginCallbackError.AuthenticationFailed);
   }
 
   private logAuthenticationFailure(exception: unknown): void {
@@ -145,16 +98,12 @@ export class CallbackController {
     }
 
     if (!(exception instanceof MissingPermissionsException)) {
-      this.logger.error('❌ Error processing callback:', this.extractErrorMessage(exception));
+      this.logger.error('❌ Error processing callback:', exception instanceof Error ? exception.message : 'Unknown error');
     }
   }
 
   private buildErrorQuery(error: LoginCallbackError): string {
     return new URLSearchParams({ error }).toString();
-  }
-
-  private extractErrorMessage(exception: unknown): string {
-    return exception instanceof Error ? exception.message : 'Unknown error';
   }
 
   private getWebappUrl(): string {

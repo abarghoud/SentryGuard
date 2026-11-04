@@ -13,7 +13,6 @@ export interface OAuthTokensResponse {
 }
 
 export interface OAuthAuthenticationResult {
-  mobileRedirectUri?: string;
   tokens: OAuthTokensResponse;
   profile: OAuthUserProfile;
   userLocale: 'en' | 'fr';

@@ -137,7 +137,7 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
     const tokens = await this.exchangeCodeForTokens(code);
     const profile = await this.fetchUserProfile(tokens.access_token);
 
-    return { tokens, profile, userLocale: validatedState.userLocale, mobileRedirectUri: validatedState.mobileRedirectUri };
+    return { tokens, profile, userLocale: validatedState.userLocale };
   }
 
   public findMobileRedirectUri(state: string): string | undefined {
@@ -154,7 +154,7 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
     }
   }
 
-  private validateOAuthState(state: string): { mobileRedirectUri?: string; userLocale: 'en' | 'fr' } {
+  private validateOAuthState(state: string): { userLocale: 'en' | 'fr' } {
     try {
       const secret = process.env.JWT_OAUTH_STATE_SECRET;
 
@@ -169,7 +169,6 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
       }
 
       return {
-        mobileRedirectUri: this.resolveMobileRedirectUri(decoded.mobileRedirectUri),
         userLocale: decoded.userLocale || 'en',
       };
     } catch (error) {

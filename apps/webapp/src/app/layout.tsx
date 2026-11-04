@@ -6,7 +6,6 @@ import RuntimeRollbarProvider from '../components/RuntimeRollbarProvider';
 import I18nProvider from '../components/I18nProvider';
 import BuyMeACoffeeWidget from '../components/BuyMeACoffeeWidget';
 import { getLocale } from '../core/i18n/server-i18n';
-import { QueryProvider } from '../core/api/query-provider';
 import { SITE_URL } from '../core/site';
 
 export const metadata: Metadata = {
@@ -47,25 +46,23 @@ export default async function RootLayout({
       <html lang={locale} translate="no">
         <head />
         <body suppressHydrationWarning>
-          <QueryProvider>
-            <I18nProvider initialLocale={locale}>{children}</I18nProvider>
-            <BuyMeACoffeeWidget />
-            {crispWebsiteId ? (
-              <Script id="crisp-widget" strategy="afterInteractive">
-                {`
-                  window.$crisp = [];
-                  window.CRISP_WEBSITE_ID = "${crispWebsiteId}";
-                  (function() {
-                    d = document;
-                    s = d.createElement("script");
-                    s.src = "https://client.crisp.chat/l.js";
-                    s.async = 1;
-                    d.getElementsByTagName("head")[0].appendChild(s);
-                  })();
-                `}
-              </Script>
-            ) : null}
-          </QueryProvider>
+          <I18nProvider initialLocale={locale}>{children}</I18nProvider>
+          <BuyMeACoffeeWidget />
+          {crispWebsiteId ? (
+            <Script id="crisp-widget" strategy="afterInteractive">
+              {`
+                window.$crisp = [];
+                window.CRISP_WEBSITE_ID = "${crispWebsiteId}";
+                (function() {
+                  d = document;
+                  s = d.createElement("script");
+                  s.src = "https://client.crisp.chat/l.js";
+                  s.async = 1;
+                  d.getElementsByTagName("head")[0].appendChild(s);
+                })();
+              `}
+            </Script>
+          ) : null}
         </body>
       </html>
     </RuntimeRollbarProvider>

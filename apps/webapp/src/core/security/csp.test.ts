@@ -3,31 +3,27 @@ import { buildCspHeader, isLocaleRoute } from './csp';
 describe('The buildCspHeader() function', () => {
   describe('When in production', () => {
     it('should not allow unsafe-eval', () => {
-      expect(buildCspHeader('https://api.example.com', true)).not.toContain('unsafe-eval');
+      expect(buildCspHeader(true)).not.toContain('unsafe-eval');
     });
 
-    it('should allow the configured API origin in connect-src', () => {
-      expect(buildCspHeader('https://api.example.com', true)).toContain(
-        "connect-src 'self' https://api.example.com"
+    it('should only let the page connect to itself and its third parties', () => {
+      expect(buildCspHeader(true)).toContain(
+        "connect-src 'self' https://api.rollbar.com https://client.crisp.chat wss://client.relay.crisp.chat wss://stream.relay.crisp.chat;"
       );
     });
 
     it('should deny framing of the page', () => {
-      expect(buildCspHeader('https://api.example.com', true)).toContain(
-        "frame-ancestors 'none'"
-      );
+      expect(buildCspHeader(true)).toContain("frame-ancestors 'none'");
     });
 
     it('should allow the Crisp and BuyMeACoffee third parties', () => {
-      expect(buildCspHeader('https://api.example.com', true)).toContain(
-        'https://client.crisp.chat'
-      );
+      expect(buildCspHeader(true)).toContain('https://client.crisp.chat');
     });
   });
 
   describe('When in development', () => {
     it('should allow unsafe-eval for React Refresh', () => {
-      expect(buildCspHeader('http://localhost:3001', false)).toContain("'unsafe-eval'");
+      expect(buildCspHeader(false)).toContain("'unsafe-eval'");
     });
   });
 });
@@ -43,15 +39,9 @@ describe('The isLocaleRoute() function', () => {
     });
   });
 
-  describe('When the path is an authenticated app route', () => {
+  describe('When the path is not a locale route', () => {
     it('should return false', () => {
-      expect(isLocaleRoute('/dashboard')).toBe(false);
-    });
-  });
-
-  describe('When the path is the OAuth callback route', () => {
-    it('should return false', () => {
-      expect(isLocaleRoute('/callback')).toBe(false);
+      expect(isLocaleRoute('/download')).toBe(false);
     });
   });
 });
