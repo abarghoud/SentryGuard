@@ -3,6 +3,7 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { Response } from 'express';
 import { CallbackController } from './callback.controller';
 import { AuthService } from './auth.service';
+import { OAuthProviderRequirements, oauthProviderRequirementsSymbol } from './interfaces/oauth-provider.requirements';
 import { MissingPermissionsException } from '../../common/exceptions/missing-permissions.exception';
 import { UserNotApprovedException } from '../../common/exceptions/user-not-approved.exception';
 
@@ -13,17 +14,22 @@ describe('The CallbackController class', () => {
   const originalWebappUrl = process.env.WEBAPP_URL;
   let controller: CallbackController;
   let mockAuthService: MockProxy<AuthService>;
+  let mockOAuthProvider: MockProxy<OAuthProviderRequirements>;
   let mockResponse: MockProxy<Response>;
 
   beforeEach(async () => {
     process.env.WEBAPP_URL = fakeWebappUrl;
     mockAuthService = mock<AuthService>();
-    mockAuthService.findMobileRedirectUri.calledWith(fakeMobileState).mockReturnValue(fakeMobileRedirectUri);
+    mockOAuthProvider = mock<OAuthProviderRequirements>();
+    mockOAuthProvider.findMobileRedirectUri.calledWith(fakeMobileState).mockReturnValue(fakeMobileRedirectUri);
     mockResponse = mock<Response>();
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CallbackController],
-      providers: [{ provide: AuthService, useValue: mockAuthService }],
+      providers: [
+        { provide: AuthService, useValue: mockAuthService },
+        { provide: oauthProviderRequirementsSymbol, useValue: mockOAuthProvider },
+      ],
     }).compile();
 
     controller = module.get<CallbackController>(CallbackController);

@@ -76,10 +76,6 @@ export class AuthService {
     }
   }
 
-  public findMobileRedirectUri(state: string): string | undefined {
-    return this.oauthProvider.findMobileRedirectUri(state);
-  }
-
   public async validateJwtToken(jwt: string): Promise<User | null> {
     try {
       await this.jwtService.verifyAsync(jwt);

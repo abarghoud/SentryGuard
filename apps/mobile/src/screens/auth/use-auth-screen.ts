@@ -8,12 +8,9 @@ import { apiUrlStore, virtualKeyStore } from '../../core/api';
 import { normalizeDomain } from '../../core/config/app-domain';
 import { appLogger } from '../../core/logging';
 import { getTeslaLoginUrlUseCase, getTeslaScopeChangeUrlUseCase, demoLoginUseCase } from '../../features/auth/di';
-import {
-  extractLoginFailureFromCallbackUrl,
-  extractMissingScopesFromCallbackUrl,
-  extractTokenFromCallbackUrl,
-  LoginFailure,
-} from './auth.helpers';
+import { extractMissingScopesFromCallbackUrl, extractTokenFromCallbackUrl } from './auth.helpers';
+import { LoginFailure } from './login-failure.enum';
+import { extractLoginFailureFromCallbackUrl } from './login-failure.util';
 
 const loginFailureMessageKeys: Record<LoginFailure, string> = {
   [LoginFailure.Cancelled]: 'auth.error.cancelled',

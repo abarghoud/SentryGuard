@@ -1,7 +1,9 @@
-import { Controller, Get, Query, Logger, Res } from '@nestjs/common';
+import { Controller, Get, Inject, Query, Logger, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { AuthService } from './auth.service';
+import type { OAuthProviderRequirements } from './interfaces/oauth-provider.requirements';
+import { oauthProviderRequirementsSymbol } from './interfaces/oauth-provider.requirements';
 import { LoginCallbackError } from './enums/login-callback-error.enum';
 import { ThrottleOptions } from '../../config/throttle.config';
 import { MissingPermissionsException } from '../../common/exceptions/missing-permissions.exception';
@@ -11,7 +13,11 @@ import { UserNotApprovedException } from '../../common/exceptions/user-not-appro
 export class CallbackController {
   private readonly logger = new Logger(CallbackController.name);
 
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    @Inject(oauthProviderRequirementsSymbol)
+    private readonly oauthProvider: OAuthProviderRequirements
+  ) {}
 
   @Throttle(ThrottleOptions.publicSensitive())
   @Get('auth')
@@ -27,7 +33,7 @@ export class CallbackController {
     this.logger.log('🔄 Receiving Tesla OAuth callback');
     this.logger.log(`📝 Locale: ${locale}, Issuer: ${issuer}`);
 
-    const mobileRedirectUri = this.authService.findMobileRedirectUri(state);
+    const mobileRedirectUri = this.oauthProvider.findMobileRedirectUri(state);
 
     if (!mobileRedirectUri) {
       this.logger.warn('⚠️ Tesla OAuth callback without a mobile app redirect, sending the browser to the app download page');

@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller';
 import { CallbackController } from './callback.controller';
 import { AuthService } from './auth.service';
 import { TeslaOAuthService } from './services/tesla-oauth.service';
+import { TeslaOAuthStateService } from './services/tesla-oauth-state.service';
 import { oauthProviderRequirementsSymbol } from './interfaces/oauth-provider.requirements';
 import { UserRegistrationService } from './services/user-registration.service';
 import { AccessTokenService } from './services/access-token.service';
@@ -48,6 +49,7 @@ if (!jwtSecret) {
   controllers: [AuthController, CallbackController],
   providers: [
     AuthService,
+    TeslaOAuthStateService,
     TeslaOAuthService,
     {
       provide: oauthProviderRequirementsSymbol,

@@ -1,29 +1,5 @@
 import * as Linking from 'expo-linking';
 
-export enum LoginFailure {
-  Cancelled = 'cancelled',
-  Failed = 'failed',
-  PendingApproval = 'pending_approval',
-}
-
-const cancelledLoginErrors = ['access_denied', 'login_cancelled'];
-const missingPermissionsError = 'missing_permissions';
-const userNotApprovedError = 'user_not_approved';
-
-export function extractLoginFailureFromCallbackUrl(callbackUrl: string): LoginFailure | null {
-  const error = Linking.parse(callbackUrl).queryParams?.error;
-
-  if (typeof error !== 'string' || error === missingPermissionsError) {
-    return null;
-  }
-
-  if (error === userNotApprovedError) {
-    return LoginFailure.PendingApproval;
-  }
-
-  return cancelledLoginErrors.includes(error) ? LoginFailure.Cancelled : LoginFailure.Failed;
-}
-
 export function extractTokenFromCallbackUrl(callbackUrl: string): string | null {
   const parsedUrl = Linking.parse(callbackUrl);
   const token = parsedUrl.queryParams?.token;
@@ -39,7 +15,7 @@ export function extractTokenFromCallbackUrl(callbackUrl: string): string | null 
 export function extractMissingScopesFromCallbackUrl(callbackUrl: string): string[] | null {
   const parsedUrl = Linking.parse(callbackUrl);
 
-  if (parsedUrl.queryParams?.error !== missingPermissionsError) {
+  if (parsedUrl.queryParams?.error !== 'missing_permissions') {
     return null;
   }
 

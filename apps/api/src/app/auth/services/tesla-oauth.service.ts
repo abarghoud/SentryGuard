@@ -1,12 +1,9 @@
 import {
   Injectable,
   Logger,
-  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import axios from 'axios';
-import * as crypto from 'crypto';
 import { decode } from 'jsonwebtoken';
 import { TeslaScopes } from '@sentryguard/beta-domain';
 import { normalizeTeslaLocale } from '../../../common/utils/language.util';
@@ -21,16 +18,10 @@ import {
   OAuthTokensResponse,
   OAuthUserProfile,
 } from '../interfaces/oauth-provider.requirements';
-
-interface StatePayload {
-  mobileRedirectUri?: string;
-  type: 'oauth_state';
-  userLocale: 'en' | 'fr';
-  nonce: string;
-}
+import { TeslaOAuthStateService } from './tesla-oauth-state.service';
 
 @Injectable()
-export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleInit {
+export class TeslaOAuthService implements OAuthProviderRequirements {
   private static readonly DEFAULT_TOKEN_EXPIRY_IN_SECONDS = 3600;
 
   private readonly logger = new Logger(TeslaOAuthService.name);
@@ -41,7 +32,7 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
 
   private readonly redirectUri: string;
 
-  constructor(private readonly jwtService: JwtService) {
+  constructor(private readonly oauthState: TeslaOAuthStateService) {
     const redirectUri = process.env.TESLA_REDIRECT_URI;
 
     if (!redirectUri) {
@@ -49,14 +40,6 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
     }
 
     this.redirectUri = redirectUri;
-  }
-
-  onModuleInit(): void {
-    if (!process.env.JWT_OAUTH_STATE_SECRET) {
-      throw new Error(
-        'JWT_OAUTH_STATE_SECRET environment variable is required'
-      );
-    }
   }
 
   generateLoginUrl(
@@ -68,7 +51,7 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
       throw new Error('TESLA_CLIENT_ID not defined');
     }
 
-    const state = this.createSignedState(userLocale, mobileRedirectUri);
+    const state = this.oauthState.sign(userLocale, mobileRedirectUri);
 
     const params = new URLSearchParams({
       client_id: clientId,
@@ -97,7 +80,7 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
       throw new Error('TESLA_CLIENT_ID not defined');
     }
 
-    const state = this.createSignedState(userLocale, mobileRedirectUri);
+    const state = this.oauthState.sign(userLocale, mobileRedirectUri);
 
     const baseScopes = [
       TeslaScopes.OPENID,
@@ -133,7 +116,7 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
     code: string,
     state: string
   ): Promise<OAuthAuthenticationResult> {
-    const validatedState = this.validateOAuthState(state);
+    const validatedState = this.oauthState.verify(state);
     const tokens = await this.exchangeCodeForTokens(code);
     const profile = await this.fetchUserProfile(tokens.access_token);
 
@@ -141,44 +124,7 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
   }
 
   public findMobileRedirectUri(state: string): string | undefined {
-    try {
-      const decoded = this.jwtService.verify<StatePayload>(state, {
-        algorithms: ['HS256'],
-        ignoreExpiration: true,
-        secret: process.env.JWT_OAUTH_STATE_SECRET,
-      });
-
-      return decoded.type === 'oauth_state' ? this.resolveMobileRedirectUri(decoded.mobileRedirectUri) : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  private validateOAuthState(state: string): { userLocale: 'en' | 'fr' } {
-    try {
-      const secret = process.env.JWT_OAUTH_STATE_SECRET;
-
-      const decoded = this.jwtService.verify<StatePayload>(state, {
-        algorithms: ['HS256'],
-        secret,
-      });
-
-      if (decoded.type !== 'oauth_state') {
-        this.logger.warn(`Invalid state token type: ${decoded.type}`);
-        throw new UnauthorizedException('Invalid or expired state');
-      }
-
-      return {
-        userLocale: decoded.userLocale || 'en',
-      };
-    } catch (error) {
-      if (error instanceof UnauthorizedException) {
-        throw error;
-      }
-
-      this.logger.warn('Invalid or expired state JWT');
-      throw new UnauthorizedException('Invalid or expired state');
-    }
+    return this.oauthState.findMobileRedirectUri(state);
   }
 
   private async exchangeCodeForTokens(
@@ -271,49 +217,5 @@ export class TeslaOAuthService implements OAuthProviderRequirements, OnModuleIni
       this.logger.error('Error retrieving profile:', errorData || errorMessage);
       throw new Error('Unable to retrieve user profile');
     }
-  }
-
-  private createSignedState(userLocale: 'en' | 'fr', mobileRedirectUri?: string): string {
-    const payload: StatePayload = {
-      mobileRedirectUri: this.resolveMobileRedirectUri(mobileRedirectUri),
-      type: 'oauth_state',
-      userLocale,
-      nonce: crypto.randomBytes(16).toString('hex'),
-    };
-
-    const secret = process.env.JWT_OAUTH_STATE_SECRET;
-
-    return this.jwtService.sign(payload, {
-      expiresIn: '5m',
-      secret,
-    });
-  }
-
-  private resolveMobileRedirectUri(mobileRedirectUri?: string): string | undefined {
-    if (!mobileRedirectUri) {
-      return undefined;
-    }
-
-    if (mobileRedirectUri === 'sentryguard://callback' || mobileRedirectUri === 'sentryguard://callback/') {
-      return mobileRedirectUri;
-    }
-
-    const isProduction = process.env.NODE_ENV === 'production';
-
-    if (isProduction) {
-      this.logger.warn(`Rejected mobile redirect URI in production: ${mobileRedirectUri}`);
-      return undefined;
-    }
-
-    if (mobileRedirectUri.startsWith('exp://')) {
-      return mobileRedirectUri;
-    }
-
-    if (/^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?\//.test(mobileRedirectUri)) {
-      return mobileRedirectUri;
-    }
-
-    this.logger.warn(`Rejected mobile redirect URI: ${mobileRedirectUri}`);
-    return undefined;
   }
 }

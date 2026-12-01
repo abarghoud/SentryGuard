@@ -188,18 +188,6 @@ describe('The AuthService class', () => {
     });
   });
 
-  describe('The findMobileRedirectUri() method', () => {
-    describe('When the OAuth provider finds a mobile redirect URI in the state', () => {
-      beforeEach(() => {
-        mockOAuthProvider.findMobileRedirectUri.calledWith('mobile-state').mockReturnValue('sentryguard://callback');
-      });
-
-      it('should return the mobile redirect URI', () => {
-        expect(service.findMobileRedirectUri('mobile-state')).toBe('sentryguard://callback');
-      });
-    });
-  });
-
   describe('The validateJwtToken() method', () => {
     describe('When the session is active', () => {
       let result: User | null;
