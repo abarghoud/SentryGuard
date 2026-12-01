@@ -67,7 +67,7 @@
     "i18next": "^25.6.0",
     "kafkajs": "^2.2.4",
     "nestjs-pino": "^4.5.0",
-    "next": "16.4.1",
+    "next": "16.4.6",
     "oci-common": "^2.122.0",
     "oci-logging": "^2.122.0",
     "oci-loggingingestion": "^2.122.0",
