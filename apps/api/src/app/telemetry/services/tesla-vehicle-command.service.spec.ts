@@ -31,8 +31,8 @@ describe('The TeslaVehicleCommandService class', () => {
   let mockAccessTokenService: MockProxy<AccessTokenService>;
 
   const givenAuthorizedUser = () => {
-    mockAccessTokenService.hasVehicleCommandsScope.mockResolvedValue(true);
     mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue('valid-token');
+    mockAccessTokenService.includesVehicleCommandsScope.mockReturnValue(true);
   };
 
   const runFailingHonk = async (rejection: unknown): Promise<CommandOutcome> => {
@@ -80,17 +80,26 @@ describe('The TeslaVehicleCommandService class', () => {
     });
   });
 
+  describe('The HTTP client timeout', () => {
+    it('should bound vehicle commands to the 15 second command timeout', () => {
+      const timeout = (
+        service as unknown as { teslaApi: { defaults: { timeout: number } } }
+      ).teslaApi.defaults.timeout;
+
+      expect(timeout).toBe(15_000);
+    });
+  });
+
   describe('The honkHorn() method', () => {
     describe('When no access token is available', () => {
       beforeEach(() => {
-        mockAccessTokenService.hasVehicleCommandsScope.mockResolvedValue(true);
         mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue(null);
       });
 
-      it('should return failure response', async () => {
+      it('should report a missing token instead of a missing scope', async () => {
         const result = await service.honkHorn(fakeVin, fakeUserId);
 
-        expect(result.success).toBe(false);
+        expect(result).toStrictEqual({ success: false, message: 'No access token available' });
       });
     });
 
@@ -110,15 +119,20 @@ describe('The TeslaVehicleCommandService class', () => {
 
     describe('When user lacks vehicle_cmds scope', () => {
       beforeEach(() => {
-        mockAccessTokenService.hasVehicleCommandsScope.mockResolvedValue(false);
+        mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue('valid-token');
+        mockAccessTokenService.includesVehicleCommandsScope.mockReturnValue(false);
       });
 
-      it('should return failure response', async () => {
+      it('should report the missing scope', async () => {
         const result = await service.honkHorn(fakeVin, fakeUserId);
 
-        expect(result.success).toBe(false);
-        expect(result.message).toBe('Missing vehicle_cmds scope');
-        expect(mockAccessTokenService.getAccessTokenForUserId).not.toHaveBeenCalled();
+        expect(result).toStrictEqual({ success: false, message: 'Missing vehicle_cmds scope' });
+      });
+
+      it('should check the scope of the token that would be sent', async () => {
+        await service.honkHorn(fakeVin, fakeUserId);
+
+        expect(mockAccessTokenService.includesVehicleCommandsScope).toHaveBeenCalledWith('valid-token');
       });
     });
 
@@ -259,15 +273,20 @@ describe('The TeslaVehicleCommandService class', () => {
 
     describe('When user lacks vehicle_cmds scope', () => {
       beforeEach(() => {
-        mockAccessTokenService.hasVehicleCommandsScope.mockResolvedValue(false);
+        mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue('valid-token');
+        mockAccessTokenService.includesVehicleCommandsScope.mockReturnValue(false);
       });
 
-      it('should return failure response', async () => {
+      it('should report the missing scope', async () => {
         const result = await service.setSentryMode(fakeVin, fakeUserId, true);
 
-        expect(result.success).toBe(false);
-        expect(result.message).toBe('Missing vehicle_cmds scope');
-        expect(mockAccessTokenService.getAccessTokenForUserId).not.toHaveBeenCalled();
+        expect(result).toStrictEqual({ success: false, message: 'Missing vehicle_cmds scope' });
+      });
+
+      it('should check the scope of the token that would be sent', async () => {
+        await service.setSentryMode(fakeVin, fakeUserId, true);
+
+        expect(mockAccessTokenService.includesVehicleCommandsScope).toHaveBeenCalledWith('valid-token');
       });
     });
   });

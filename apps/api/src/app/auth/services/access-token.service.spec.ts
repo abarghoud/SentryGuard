@@ -153,6 +153,56 @@ describe('The AccessTokenService class', () => {
       });
     });
 
+    describe('When two callers need the same expired token at once', () => {
+      const fakeUserId = 'shared-refresh-user-id';
+      let resolveRefresh: (result: RefreshResult) => void;
+
+      beforeEach(async () => {
+        resolveRefresh = () => undefined;
+        mockUserRepository.findOne.mockResolvedValue({
+          userId: fakeUserId,
+          access_token: 'encrypted-expired-token',
+          expires_at: new Date(Date.now() - 3600000),
+        } as User);
+        mockTeslaTokenRefreshService.refreshTokenForUser.mockReturnValue(
+          new Promise((resolve) => {
+            resolveRefresh = resolve;
+          })
+        );
+
+        const callers = [service.getAccessTokenForUserId(fakeUserId), service.getAccessTokenForUserId(fakeUserId)];
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        resolveRefresh(RefreshResult.AuthenticationExpired);
+        await Promise.all(callers);
+      });
+
+      it('should refresh the token once', () => {
+        expect(mockTeslaTokenRefreshService.refreshTokenForUser).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('When the token expires again after a finished refresh', () => {
+      const fakeUserId = 'refresh-again-user-id';
+
+      beforeEach(async () => {
+        mockUserRepository.findOne.mockResolvedValue({
+          userId: fakeUserId,
+          access_token: 'encrypted-expired-token',
+          expires_at: new Date(Date.now() - 3600000),
+        } as User);
+        mockTeslaTokenRefreshService.refreshTokenForUser.mockResolvedValue(
+          RefreshResult.AuthenticationExpired
+        );
+
+        await service.getAccessTokenForUserId(fakeUserId);
+        await service.getAccessTokenForUserId(fakeUserId);
+      });
+
+      it('should refresh the token again', () => {
+        expect(mockTeslaTokenRefreshService.refreshTokenForUser).toHaveBeenCalledTimes(2);
+      });
+    });
+
     describe('When decryption fails', () => {
       const fakeUserId = 'user-with-bad-token';
       let result: string | null;
@@ -255,6 +305,26 @@ describe('The AccessTokenService class', () => {
         const result = await service.hasVehicleCommandsScope(fakeUserId);
         expect(result).toBe(true);
       });
+    });
+  });
+
+  describe('The includesVehicleCommandsScope() method', () => {
+    it('should return true when the token lists vehicle_cmds', () => {
+      mockedDecode.mockReturnValue({ scp: [TeslaScopes.VEHICLE_CMDS] });
+
+      expect(service.includesVehicleCommandsScope('token')).toBe(true);
+    });
+
+    it('should return false when the token omits vehicle_cmds', () => {
+      mockedDecode.mockReturnValue({ scp: [TeslaScopes.OPENID] });
+
+      expect(service.includesVehicleCommandsScope('token')).toBe(false);
+    });
+
+    it('should return false when the token cannot be decoded', () => {
+      mockedDecode.mockReturnValue(null);
+
+      expect(service.includesVehicleCommandsScope('token')).toBe(false);
     });
   });
 });
