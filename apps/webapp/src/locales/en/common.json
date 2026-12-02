@@ -469,6 +469,8 @@
   "Active deterrent explanation": "The Active Deterrent is a security feature that automatically triggers a sound action from your vehicle (horn or boombox fart sound) when a real, physical intrusion is detected (like a door handle pull). Unlike other apps that honk for any camera motion detection (causing constant false alarms), our system uses telemetry to react only to actual threats. This feature is completely optional, disabled by default, and can be fully configured or disabled at any time for each vehicle from your dashboard.",
   "Do I have to grant write permissions (vehicle commands) to SentryGuard?": "Do I have to grant write permissions (vehicle commands) to SentryGuard?",
   "Write permissions requirement explanation": "No. SentryGuard works perfectly in a purely passive (read-only) mode if you only want to receive Telegram alert notifications. The permission to send control commands is only requested and required if you explicitly choose to enable the Active Deterrent feature or Auto Sentry Mode during an intrusion. If you do not activate these features, SentryGuard requires absolutely no write access to your Tesla.",
+  "The SentryGuard web dashboard is closing soon. Everything now happens in the mobile app: download it and sign in with the same Tesla account. Your Telegram alerts keep working.": "The SentryGuard web dashboard is closing soon. Everything now happens in the mobile app: download it and sign in with the same Tesla account. Your Telegram alerts keep working.",
+  "Download the app": "Download the app",
   "Get the app": "Get the app",
   "Get the mobile app": "Get the mobile app",
   "or": "or",

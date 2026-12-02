@@ -9,6 +9,7 @@ import { useConsentQuery } from '../../features/consent/di';
 import { useOnboardingQuery } from '../../features/onboarding/di';
 import BetaBadge from '../../components/BetaBadge';
 import MissingScopesBanner from '../../components/MissingScopesBanner';
+import { WebappSunsetBanner } from '../../components/WebappSunsetBanner';
 import { DiscordLink } from '../../components/DiscordLink';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { ScopeError } from '../../core/api/api-client';
@@ -122,6 +123,10 @@ export default function DashboardLayout({
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      <WebappSunsetBanner
+        ctaLabel={t('Download the app')}
+        message={t('The SentryGuard web dashboard is closing soon. Everything now happens in the mobile app: download it and sign in with the same Tesla account. Your Telegram alerts keep working.')}
+      />
       {scopeError ? (
         <div className="bg-yellow-50 dark:bg-yellow-900/20 border-b border-yellow-200 dark:border-yellow-800">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
