@@ -13,6 +13,7 @@ import { TeslaScopes } from '@sentryguard/beta-domain';
 @Injectable()
 export class AccessTokenService {
   private readonly logger = new Logger(AccessTokenService.name);
+  private readonly refreshesInFlight = new Map<string, Promise<RefreshResult>>();
 
   constructor(
     @InjectRepository(User)
@@ -20,7 +21,7 @@ export class AccessTokenService {
     private readonly teslaTokenRefreshService: TeslaTokenRefreshService
   ) { }
 
-  async getAccessTokenForUserId(userId: string): Promise<string | null> {
+  public async getAccessTokenForUserId(userId: string): Promise<string | null> {
     const user = await this.userRepository.findOne({ where: { userId } });
 
     if (!user) {
@@ -32,8 +33,7 @@ export class AccessTokenService {
     if (now > user.expires_at) {
       this.logger.warn(`Tesla token expired for user: ${userId}`);
 
-      const refreshResult =
-        await this.teslaTokenRefreshService.refreshTokenForUser(userId);
+      const refreshResult = await this.refreshOncePerUser(userId);
 
       if (
         refreshResult !== RefreshResult.Success &&
@@ -56,13 +56,17 @@ export class AccessTokenService {
     return this.decryptAccessTokenSafely(user);
   }
 
-  async hasVehicleCommandsScope(userId: string): Promise<boolean> {
+  public async hasVehicleCommandsScope(userId: string): Promise<boolean> {
     const token = await this.getAccessTokenForUserId(userId);
 
     if (!token) {
       return false;
     }
 
+    return this.includesVehicleCommandsScope(token);
+  }
+
+  public includesVehicleCommandsScope(token: string): boolean {
     const decodedToken = decode(token) as Record<string, unknown> | null;
 
     if (!decodedToken || !Array.isArray(decodedToken.scp)) {
@@ -70,6 +74,26 @@ export class AccessTokenService {
     }
 
     return decodedToken.scp.includes(TeslaScopes.VEHICLE_CMDS);
+  }
+
+  private refreshOncePerUser(userId: string): Promise<RefreshResult> {
+    const refreshInFlight = this.refreshesInFlight.get(userId);
+
+    if (refreshInFlight) {
+      return refreshInFlight;
+    }
+
+    const refresh = this.refreshThenRelease(userId);
+    this.refreshesInFlight.set(userId, refresh);
+    return refresh;
+  }
+
+  private async refreshThenRelease(userId: string): Promise<RefreshResult> {
+    try {
+      return await this.teslaTokenRefreshService.refreshTokenForUser(userId);
+    } finally {
+      this.refreshesInFlight.delete(userId);
+    }
   }
 
   private decryptAccessTokenSafely(user: User): string | null {

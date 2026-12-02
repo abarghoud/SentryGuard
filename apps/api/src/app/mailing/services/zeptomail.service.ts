@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { EmailServiceRequirements } from '../interfaces/email-service.requirements';
 
+const ZEPTOMAIL_REQUEST_TIMEOUT_MS = 10_000;
+
 @Injectable()
 export class ZeptomailService implements EmailServiceRequirements {
   private readonly logger = new Logger(ZeptomailService.name);
@@ -41,6 +43,7 @@ export class ZeptomailService implements EmailServiceRequirements {
           template_key: templateKey,
           merge_info: mergeInfo,
         }),
+        signal: AbortSignal.timeout(ZEPTOMAIL_REQUEST_TIMEOUT_MS),
       });
 
       if (!response.ok) {

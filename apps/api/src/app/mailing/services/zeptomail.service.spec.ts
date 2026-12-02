@@ -20,6 +20,7 @@ describe('The ZeptomailService class', () => {
 
   afterEach(() => {
     process.env = originalEnv;
+    jest.restoreAllMocks();
   });
 
   describe('When constructing the service', () => {
@@ -116,6 +117,32 @@ describe('The ZeptomailService class', () => {
               merge_info: mergeInfo,
             }),
           })
+        );
+      });
+    });
+
+    describe('When sending a template email', () => {
+      let timeoutSpy: jest.SpyInstance;
+
+      beforeEach(async () => {
+        timeoutSpy = jest.spyOn(AbortSignal, 'timeout');
+        mockFetch.mockResolvedValue({
+          ok: true,
+          status: 200,
+          text: async () => 'OK',
+        } as Response);
+
+        await service.sendTemplateEmail(to, templateKey, mergeInfo);
+      });
+
+      it('should bound the request to 10 seconds', () => {
+        expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+      });
+
+      it('should pass the timeout signal to fetch', () => {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({ signal: timeoutSpy.mock.results[0].value })
         );
       });
     });

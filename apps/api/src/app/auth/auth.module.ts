@@ -11,6 +11,8 @@ import { UserRegistrationService } from './services/user-registration.service';
 import { AccessTokenService } from './services/access-token.service';
 import { TeslaPartnerAuthService } from './tesla-partner-auth.service';
 import { TeslaTokenRefreshService } from './services/tesla-token-refresh.service';
+import { TeslaTokenEndpointService } from './services/tesla-token-endpoint.service';
+import { teslaTokenEndpointRequirementsSymbol } from './interfaces/tesla-token-endpoint.requirements';
 import { TeslaTokenRefreshSchedulerService } from './services/tesla-token-refresh-scheduler.service';
 import { DistributedLockService } from '../../common/services/distributed-lock.service';
 import { JwtStrategy } from './jwt.strategy';
@@ -55,6 +57,10 @@ if (!jwtSecret) {
     AccessTokenService,
     TeslaPartnerAuthService,
     TeslaTokenRefreshService,
+    {
+      provide: teslaTokenEndpointRequirementsSymbol,
+      useClass: TeslaTokenEndpointService,
+    },
     TeslaTokenRefreshSchedulerService,
     DistributedLockService,
     JwtStrategy,

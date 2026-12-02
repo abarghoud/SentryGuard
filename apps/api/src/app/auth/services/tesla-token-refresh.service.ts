@@ -1,11 +1,16 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { And, Or, Repository, IsNull, LessThanOrEqual, MoreThan, DataSource, EntityManager } from 'typeorm';
-import axios from 'axios';
 import { User } from '../../../entities/user.entity';
 import { UserSession } from '../../../entities/user-session.entity';
 import { encrypt, decrypt } from '../../../common/utils/crypto.util';
 import { MailingService } from '../../mailing/services/mailing.service';
+import { TeslaTokenRejectedError } from '../errors/tesla-token-rejected.error';
+import { teslaTokenEndpointRequirementsSymbol } from '../interfaces/tesla-token-endpoint.requirements';
+import type {
+  TeslaTokenEndpointRequirements,
+  TeslaTokenResponse,
+} from '../interfaces/tesla-token-endpoint.requirements';
 
 export const REFRESH_TOKEN_LIFETIME_DAYS = 90;
 
@@ -18,24 +23,22 @@ export enum RefreshResult {
   TransientFailure = 'TransientFailure',
 }
 
-interface TeslaTokenResponse {
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
+interface RefreshOutcome {
+  disconnectedUser: User | null;
+  result: RefreshResult;
 }
 
 @Injectable()
 export class TeslaTokenRefreshService {
   private readonly logger = new Logger(TeslaTokenRefreshService.name);
 
-  private static readonly TESLA_TOKEN_ENDPOINT =
-    'https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token';
-
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly dataSource: DataSource,
-    private readonly mailingService: MailingService
+    private readonly mailingService: MailingService,
+    @Inject(teslaTokenEndpointRequirementsSymbol)
+    private readonly teslaTokenEndpoint: TeslaTokenEndpointRequirements
   ) {}
 
   public async findUsersWithExpiringRefreshTokens(): Promise<Pick<User, 'userId'>[]> {
@@ -59,34 +62,57 @@ export class TeslaTokenRefreshService {
 
   public async refreshTokenForUser(userId: string): Promise<RefreshResult> {
     try {
-      return await this.dataSource.transaction(async (manager) => {
-        const user = await manager.findOne(User, {
-          where: { userId },
-          lock: { mode: 'pessimistic_write' },
-        });
+      const { disconnectedUser, result } = await this.dataSource.transaction((manager) => this.refreshWithinTransaction(manager, userId));
 
-        if (!user) {
-          this.logger.warn(`User not found: ${userId}`);
-          return RefreshResult.TransientFailure;
-        }
+      if (disconnectedUser?.email) {
+        void this.sendDisconnectedEmail(disconnectedUser.email, disconnectedUser);
+      }
 
-        const validationResult = this.validateUserForRefresh(user);
-        if (validationResult !== RefreshResult.Success) {
-          return validationResult;
-        }
-
-        const decryptedRefreshToken = this.decryptRefreshTokenSafely(user);
-        if (!decryptedRefreshToken) {
-          return RefreshResult.TransientFailure;
-        }
-
-        return await this.executeRefreshWithTesla(manager, userId, decryptedRefreshToken);
-      });
+      return result;
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Failed to refresh token in transaction for user ${userId}: ${errorMessage}`);
-      return RefreshResult.TransientFailure;
+      return this.logTransactionFailure(userId, error);
     }
+  }
+
+  private logTransactionFailure(userId: string, error: unknown): RefreshResult {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    this.logger.error(`Failed to refresh token in transaction for user ${userId}: ${errorMessage}`);
+
+    return RefreshResult.TransientFailure;
+  }
+
+  private async refreshWithinTransaction(manager: EntityManager, userId: string): Promise<RefreshOutcome> {
+    const user = await manager.findOne(User, {
+      where: { userId },
+      lock: { mode: 'for_no_key_update' },
+    });
+
+    if (!user) {
+      this.logger.warn(`User not found: ${userId}`);
+      return this.buildOutcome(RefreshResult.TransientFailure);
+    }
+
+    return this.refreshLockedUser(manager, user);
+  }
+
+  private async refreshLockedUser(manager: EntityManager, user: User): Promise<RefreshOutcome> {
+    const validationResult = this.validateUserForRefresh(user);
+
+    if (validationResult !== RefreshResult.Success) {
+      return this.buildOutcome(validationResult);
+    }
+
+    const decryptedRefreshToken = this.decryptRefreshTokenSafely(user);
+
+    if (!decryptedRefreshToken) {
+      return this.buildOutcome(RefreshResult.TransientFailure);
+    }
+
+    return this.executeRefreshWithTesla(manager, user, decryptedRefreshToken);
+  }
+
+  private buildOutcome(result: RefreshResult, disconnectedUser: User | null = null): RefreshOutcome {
+    return { disconnectedUser, result };
   }
 
   private validateUserForRefresh(user: User): RefreshResult {
@@ -110,34 +136,34 @@ export class TeslaTokenRefreshService {
 
   private async executeRefreshWithTesla(
     manager: EntityManager,
-    userId: string,
+    user: User,
     decryptedRefreshToken: string
-  ): Promise<RefreshResult> {
+  ): Promise<RefreshOutcome> {
     try {
-      const teslaResponse = await this.requestTokenRefresh(decryptedRefreshToken);
-      await this.persistRefreshedTokens(manager, userId, teslaResponse);
+      const teslaResponse = await this.teslaTokenEndpoint.requestTokenRefresh(decryptedRefreshToken);
+      await this.persistRefreshedTokens(manager, user.userId, teslaResponse);
 
-      this.logger.log(`Token refreshed successfully for user: ${userId}`);
-      return RefreshResult.Success;
+      this.logger.log(`Token refreshed successfully for user: ${user.userId}`);
+      return this.buildOutcome(RefreshResult.Success);
     } catch (error) {
-      return this.handleTokenRefreshFailure(manager, userId, error);
+      return this.handleTokenRefreshFailure(manager, user, error);
     }
   }
 
   private async handleTokenRefreshFailure(
     manager: EntityManager,
-    userId: string,
+    user: User,
     error: unknown
-  ): Promise<RefreshResult> {
-    if (this.isAuthenticationFailure(error)) {
-      this.logger.warn(`Authentication expired for user ${userId}, invalidating tokens`);
-      await this.invalidateUserTokens(manager, userId);
-      return RefreshResult.AuthenticationExpired;
+  ): Promise<RefreshOutcome> {
+    if (error instanceof TeslaTokenRejectedError) {
+      this.logger.warn(`Authentication expired for user ${user.userId}, invalidating tokens`);
+      await this.invalidateUserTokens(manager, user.userId);
+      return this.buildOutcome(RefreshResult.AuthenticationExpired, user);
     }
 
     const errorMessage = error instanceof Error ? error.message : String(error);
-    this.logger.warn(`Transient failure refreshing token for user ${userId}: ${errorMessage}`);
-    return RefreshResult.TransientFailure;
+    this.logger.warn(`Transient failure refreshing token for user ${user.userId}: ${errorMessage}`);
+    return this.buildOutcome(RefreshResult.TransientFailure);
   }
 
   private async persistRefreshedTokens(
@@ -166,63 +192,23 @@ export class TeslaTokenRefreshService {
   }
 
   private async invalidateUserTokens(manager: EntityManager, userId: string): Promise<void> {
-    const user = await manager.findOne(User, {
-      where: { userId },
-      select: { email: true, full_name: true, preferred_language: true },
-    });
-
     await manager.update(User, { userId }, {
       token_revoked_at: new Date(),
     });
     await manager.update(UserSession, { userId, revoked_at: IsNull() }, {
       revoked_at: new Date(),
     });
+  }
 
-    if (user?.email) {
-      await this.mailingService.sendTeslaDisconnectedEmail(user.email, user.preferred_language, {
+  private async sendDisconnectedEmail(email: string, user: User): Promise<void> {
+    try {
+      await this.mailingService.sendTeslaDisconnectedEmail(email, user.preferred_language, {
         name: user.full_name || '',
-      }).catch((error) => {
-        this.logger.error(`Failed to send token revoked email to ${user.email}: ${error.message}`);
       });
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to send token revoked email to ${email}: ${errorMessage}`);
     }
-  }
-
-  private async requestTokenRefresh(
-    decryptedRefreshToken: string
-  ): Promise<TeslaTokenResponse> {
-    const clientId = process.env.TESLA_CLIENT_ID;
-
-    if (!clientId) {
-      throw new Error('TESLA_CLIENT_ID not defined');
-    }
-
-    const response = await axios.post(
-      TeslaTokenRefreshService.TESLA_TOKEN_ENDPOINT,
-      new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: clientId,
-        refresh_token: decryptedRefreshToken,
-      }),
-      {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-      }
-    );
-
-    return response.data;
-  }
-
-  private isAuthenticationFailure(error: unknown): boolean {
-    const axiosError = error as any;
-    const status = axiosError?.response?.status;
-    const errorCode = axiosError?.response?.data?.error;
-
-    if (status === 401) {
-      return true;
-    }
-
-    return status === 400 && errorCode === 'invalid_grant';
   }
 
   private isRefreshTokenExpired(user: User): boolean {

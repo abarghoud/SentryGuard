@@ -6,12 +6,13 @@ import {
   RefreshResult,
 } from './tesla-token-refresh.service';
 import { User } from '../../../entities/user.entity';
-import axios from 'axios';
 import { MailingService } from '../../mailing/services/mailing.service';
 import { mock, MockProxy } from 'jest-mock-extended';
-
-jest.mock('axios');
-const mockedAxios = axios as jest.Mocked<typeof axios>;
+import { TeslaTokenRejectedError } from '../errors/tesla-token-rejected.error';
+import {
+  teslaTokenEndpointRequirementsSymbol,
+  TeslaTokenEndpointRequirements,
+} from '../interfaces/tesla-token-endpoint.requirements';
 
 jest.mock('../../../common/utils/crypto.util');
 import { encrypt, decrypt } from '../../../common/utils/crypto.util';
@@ -37,6 +38,7 @@ const mockUserRepository = {
 describe('The TeslaTokenRefreshService class', () => {
   let service: TeslaTokenRefreshService;
   let mockMailingService: MockProxy<MailingService>;
+  let mockTeslaTokenEndpoint: MockProxy<TeslaTokenEndpointRequirements>;
   const originalEnv = process.env;
 
   const fakeUserId = 'user-123';
@@ -44,11 +46,9 @@ describe('The TeslaTokenRefreshService class', () => {
   const fakeEncryptedAccessToken = 'encrypted-access-token';
 
   const fakeTeslaResponse = {
-    data: {
-      access_token: 'new-access-token',
-      refresh_token: 'new-refresh-token',
-      expires_in: 3600,
-    },
+    access_token: 'new-access-token',
+    expires_in: 3600,
+    refresh_token: 'new-refresh-token',
   };
 
   const fakeUser = {
@@ -70,6 +70,7 @@ describe('The TeslaTokenRefreshService class', () => {
 
     mockMailingService = mock<MailingService>();
     mockMailingService.sendTeslaDisconnectedEmail.mockResolvedValue(undefined);
+    mockTeslaTokenEndpoint = mock<TeslaTokenEndpointRequirements>();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -85,6 +86,10 @@ describe('The TeslaTokenRefreshService class', () => {
         {
           provide: MailingService,
           useValue: mockMailingService,
+        },
+        {
+          provide: teslaTokenEndpointRequirementsSymbol,
+          useValue: mockTeslaTokenEndpoint,
         },
       ],
     }).compile();
@@ -188,12 +193,12 @@ describe('The TeslaTokenRefreshService class', () => {
         expect(result).toBe(RefreshResult.TransientFailure);
       });
 
-      it('should acquire a pessimistic write lock on the user row', () => {
+      it('should lock the user row without blocking rows that reference it', () => {
         expect(mockEntityManager.findOne).toHaveBeenCalledWith(
           User,
           {
             where: { userId: fakeUserId },
-            lock: { mode: 'pessimistic_write' },
+            lock: { mode: 'for_no_key_update' },
           }
         );
       });
@@ -254,32 +259,13 @@ describe('The TeslaTokenRefreshService class', () => {
       });
     });
 
-    describe('When TESLA_CLIENT_ID is not defined', () => {
-      let result: RefreshResult;
-
-      beforeEach(async () => {
-        delete process.env.TESLA_CLIENT_ID;
-
-        mockEntityManager.findOne.mockResolvedValue(fakeUser);
-
-        result = await service.refreshTokenForUser(fakeUserId);
-      });
-
-      it('should return TransientFailure', () => {
-        expect(result).toBe(RefreshResult.TransientFailure);
-      });
-    });
-
-    describe('When Tesla returns 401', () => {
+    describe('When Tesla rejects the refresh token', () => {
       let result: RefreshResult;
 
       beforeEach(async () => {
         mockEntityManager.findOne.mockResolvedValue(fakeUser);
 
-        const axiosError = {
-          response: { status: 401, data: { error: 'login_required' } },
-        };
-        mockedAxios.post.mockRejectedValue(axiosError);
+        mockTeslaTokenEndpoint.requestTokenRefresh.mockRejectedValue(new TeslaTokenRejectedError());
         mockEntityManager.update.mockResolvedValue({ affected: 1 });
 
         result = await service.refreshTokenForUser(fakeUserId);
@@ -310,36 +296,79 @@ describe('The TeslaTokenRefreshService class', () => {
       });
     });
 
-    describe('When Tesla returns 400 invalid_grant', () => {
+    describe('When Tesla rejects the refresh token and the transaction commits', () => {
+      let events: string[];
+
+      beforeEach(async () => {
+        events = [];
+        mockEntityManager.findOne.mockResolvedValue(fakeUser);
+        mockEntityManager.update.mockResolvedValue({ affected: 1 });
+        mockTeslaTokenEndpoint.requestTokenRefresh.mockRejectedValue(new TeslaTokenRejectedError());
+        mockDataSource.transaction.mockImplementation(async (cb) => {
+          const outcome = await cb(mockEntityManager);
+          events.push('commit');
+          return outcome;
+        });
+        mockMailingService.sendTeslaDisconnectedEmail.mockImplementation(async () => {
+          events.push('email');
+        });
+
+        await service.refreshTokenForUser(fakeUserId);
+      });
+
+      it('should send the connection lost email only after the commit', () => {
+        expect(events).toStrictEqual(['commit', 'email']);
+      });
+    });
+
+    describe('When Tesla rejects the refresh token and the transaction fails to commit', () => {
       let result: RefreshResult;
 
       beforeEach(async () => {
         mockEntityManager.findOne.mockResolvedValue(fakeUser);
-
-        const axiosError = {
-          response: { status: 400, data: { error: 'invalid_grant' } },
-        };
-        mockedAxios.post.mockRejectedValue(axiosError);
         mockEntityManager.update.mockResolvedValue({ affected: 1 });
+        mockTeslaTokenEndpoint.requestTokenRefresh.mockRejectedValue(new TeslaTokenRejectedError());
+        mockDataSource.transaction.mockImplementation(async (cb) => {
+          await cb(mockEntityManager);
+          throw new Error('commit failed');
+        });
 
         result = await service.refreshTokenForUser(fakeUserId);
       });
 
-      it('should return AuthenticationExpired', () => {
+      it('should return TransientFailure', () => {
+        expect(result).toBe(RefreshResult.TransientFailure);
+      });
+
+      it('should not send the connection lost email', () => {
+        expect(mockMailingService.sendTeslaDisconnectedEmail).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When the connection lost email cannot be sent', () => {
+      let result: RefreshResult;
+
+      beforeEach(async () => {
+        mockEntityManager.findOne.mockResolvedValue(fakeUser);
+        mockEntityManager.update.mockResolvedValue({ affected: 1 });
+        mockTeslaTokenEndpoint.requestTokenRefresh.mockRejectedValue(new TeslaTokenRejectedError());
+        mockMailingService.sendTeslaDisconnectedEmail.mockRejectedValue(new Error('Zeptomail down'));
+
+        result = await service.refreshTokenForUser(fakeUserId);
+      });
+
+      it('should still return AuthenticationExpired', () => {
         expect(result).toBe(RefreshResult.AuthenticationExpired);
       });
     });
 
-    describe('When Tesla returns 400 without invalid_grant', () => {
+    describe('When Tesla fails for another reason', () => {
       let result: RefreshResult;
 
       beforeEach(async () => {
         mockEntityManager.findOne.mockResolvedValue(fakeUser);
 
-        const axiosError = {
-          response: { status: 400, data: { error: 'bad_request' } },
-        };
-        mockedAxios.post.mockRejectedValue(axiosError);
+        mockTeslaTokenEndpoint.requestTokenRefresh.mockRejectedValue(new Error('Request failed with status code 500'));
 
         result = await service.refreshTokenForUser(fakeUserId);
       });
@@ -353,36 +382,13 @@ describe('The TeslaTokenRefreshService class', () => {
       });
     });
 
-    describe('When Tesla returns 5xx error', () => {
+    describe('When the Tesla call times out', () => {
       let result: RefreshResult;
 
       beforeEach(async () => {
         mockEntityManager.findOne.mockResolvedValue(fakeUser);
 
-        const axiosError = {
-          response: { status: 500, data: { error: 'server_error' } },
-        };
-        mockedAxios.post.mockRejectedValue(axiosError);
-
-        result = await service.refreshTokenForUser(fakeUserId);
-      });
-
-      it('should return TransientFailure', () => {
-        expect(result).toBe(RefreshResult.TransientFailure);
-      });
-
-      it('should not invalidate user tokens', () => {
-        expect(mockEntityManager.update).not.toHaveBeenCalled();
-      });
-    });
-
-    describe('When a network error occurs', () => {
-      let result: RefreshResult;
-
-      beforeEach(async () => {
-        mockEntityManager.findOne.mockResolvedValue(fakeUser);
-
-        mockedAxios.post.mockRejectedValue(new Error('Network error'));
+        mockTeslaTokenEndpoint.requestTokenRefresh.mockRejectedValue(new Error('timeout of 30000ms exceeded'));
 
         result = await service.refreshTokenForUser(fakeUserId);
       });
@@ -397,7 +403,7 @@ describe('The TeslaTokenRefreshService class', () => {
 
       beforeEach(async () => {
         mockEntityManager.findOne.mockResolvedValue(fakeUser);
-        mockedAxios.post.mockResolvedValue(fakeTeslaResponse);
+        mockTeslaTokenEndpoint.requestTokenRefresh.mockResolvedValue(fakeTeslaResponse);
         mockEntityManager.update.mockResolvedValue({ affected: 1 });
 
         result = await service.refreshTokenForUser(fakeUserId);
@@ -407,14 +413,8 @@ describe('The TeslaTokenRefreshService class', () => {
         expect(result).toBe(RefreshResult.Success);
       });
 
-      it('should call Tesla token endpoint', () => {
-        expect(mockedAxios.post).toHaveBeenCalledWith(
-          'https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token',
-          expect.any(URLSearchParams),
-          expect.objectContaining({
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          })
-        );
+      it('should ask Tesla to refresh the decrypted refresh token', () => {
+        expect(mockTeslaTokenEndpoint.requestTokenRefresh).toHaveBeenCalledWith(fakeDecryptedRefreshToken);
       });
 
       it('should encrypt the new tokens', () => {

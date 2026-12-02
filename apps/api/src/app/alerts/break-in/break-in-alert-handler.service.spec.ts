@@ -192,6 +192,48 @@ describe('The BreakInAlertHandlerService class', () => {
       });
     });
 
+    describe('When the Tesla counter-measures never answer', () => {
+      let resolveOffensive: (value: OffensiveResponse | null) => void;
+      let resolveAutoSentry: (value: { isSentryModeActivated: boolean }) => void;
+
+      beforeEach(async () => {
+        resolveOffensive = () => undefined;
+        resolveAutoSentry = () => undefined;
+        mockOffensiveResponseService.handleBreakInOffensiveResponse.mockReturnValue(
+          new Promise((resolve) => {
+            resolveOffensive = resolve;
+          })
+        );
+        mockAutoSentryService.handleBreakInAutoSentry.mockReturnValue(
+          new Promise((resolve) => {
+            resolveAutoSentry = resolve;
+          })
+        );
+
+        await service.handle(buildDisplayMessage('DisplayStateLock'));
+        await jest.advanceTimersByTimeAsync(5_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      afterEach(() => {
+        resolveOffensive(null);
+        resolveAutoSentry({ isSentryModeActivated: false });
+      });
+
+      it('should still enqueue the break-in notification', () => {
+        expect(mockAlertNotifier.dispatch).toHaveBeenCalledTimes(1);
+      });
+
+      it('should still start the offensive response', () => {
+        expect(mockOffensiveResponseService.handleBreakInOffensiveResponse).toHaveBeenCalledTimes(1);
+      });
+
+      it('should still start the auto sentry', () => {
+        expect(mockAutoSentryService.handleBreakInAutoSentry).toHaveBeenCalledTimes(1);
+      });
+    });
+
     describe('When the alert dispatch fails', () => {
       beforeEach(async () => {
         mockAlertNotifier.dispatch.mockRejectedValue(new Error('Database unavailable'));
