@@ -2,6 +2,11 @@ import { AlertEventSeverity, AlertEventType } from '../../entities/alert-event.e
 import { AlertSound } from '../alerts/enums/alert-sound.enum';
 import { CounterMeasure } from '../alerts/enums/counter-measure.enum';
 
+export interface PushAlertContent {
+  body: string;
+  title: string;
+}
+
 export interface PushAlertContext {
   alertSound: AlertSound;
   correlationId?: string;

@@ -21,3 +21,15 @@ export interface TelegramMessageOptions {
 export interface TelegramDeliveryResult {
   isDelivered: boolean;
 }
+
+export interface TelegramMessageKind {
+  correlationPrefix: string;
+  messageType: string;
+}
+
+export interface TelegramSendFailureContext {
+  kind: TelegramMessageKind;
+  retrySend: () => Promise<unknown>;
+  shouldScheduleRetry: boolean;
+  userId: string;
+}

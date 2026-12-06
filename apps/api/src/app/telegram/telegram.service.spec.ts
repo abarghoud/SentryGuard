@@ -4,6 +4,7 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { TelegramError } from 'telegraf';
 import { TelegramService } from './telegram.service';
 import { TelegramMessageSender } from './telegram-message-sender.service';
+import { TelegramSendFailurePolicy } from './telegram-send-failure-policy.service';
 import { TelegramDeliveryResult } from './telegram.types';
 import { TelegramBotService } from './telegram-bot.service';
 import { TelegramMuteService } from './telegram-mute.service';
@@ -63,6 +64,7 @@ describe('The TelegramService class', () => {
       providers: [
         TelegramService,
         TelegramMessageSender,
+        TelegramSendFailurePolicy,
         { provide: TelegramBotService, useValue: mockTelegramBotService },
         { provide: TelegramMuteService, useValue: mockTelegramMuteService },
         { provide: TelegramContextService, useValue: mockTelegramContextService },
@@ -849,14 +851,6 @@ describe('The TelegramService class', () => {
           false
         );
       });
-    });
-  });
-
-  describe('The onModuleDestroy() method', () => {
-    it('should stop the retry manager', () => {
-      service.onModuleDestroy();
-
-      expect(mockRetryManager.stop).toHaveBeenCalledTimes(1);
     });
   });
 });

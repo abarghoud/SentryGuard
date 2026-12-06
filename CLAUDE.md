@@ -171,7 +171,7 @@ The system uses `CloudflareThrottlerGuard` (`apps/api/src/common/guards/`), regi
 
 ### Notification Channels (Telegram + Mobile Push)
 Notifications are **dual-channel**, fanned out in `VehicleAlertNotifierService.notifyUser()`:
-- **Telegram** — `TelegramService` (Telegraf). Mute is enforced here via `TelegramMuteService.checkIsNotificationMuted`.
+- **Telegram** — `TelegramService` (Telegraf). Mute is enforced here via `TelegramMuteService.checkIsNotificationMuted`. What happens to a failed send (blocked bot, retry through `RetryManager`, or the error handed back to the caller) is decided by `TelegramSendFailurePolicy`; the per-kind labels are in `telegram-message-kind.config.ts`.
 - **Mobile push** — `NotificationsService.sendPushAlert()` → Expo push API (`https://exp.host/--/api/v2/push/send`). Stale tokens (`DeviceNotRegistered`) are deleted automatically; Android routes critical vs normal via channels `sentryguard-critical-alerts-v5` / `sentryguard-alerts`.
 
 Devices register through `NotificationsController` (`POST/DELETE /notifications/push-token`, `GET/POST /notifications/preferences`). Entities: `PushDeviceToken` (per-device flags), `NotificationPreferences` (global `telegram_enabled`).
