@@ -14,6 +14,14 @@ import { BreakInAlertHandlerService } from './alerts/break-in/break-in-alert-han
 import { BreakInEventTrackerService } from './alerts/break-in/break-in-event-tracker.service';
 import { VehicleBreakInDetectionSettingsService } from './alerts/break-in/vehicle-break-in-detection-settings.service';
 import { CounterMeasureNotifierService } from './alerts/break-in/counter-measure-notifier.service';
+import { LateSentryBacklog } from './alerts/sentry/late-sentry-backlog.service';
+import { LateSentryDetectionRepository } from './alerts/sentry/late-sentry-detection.repository';
+import { LateSentrySummaryNotifier } from './alerts/sentry/late-sentry-summary-notifier.service';
+import { LateSentrySummaryScheduler } from './alerts/sentry/late-sentry-summary-scheduler.service';
+import { SentryAwarePaceTracker } from './alerts/sentry/sentry-aware-pace-tracker.service';
+import { lateSentryDetectionRepositoryRequirementsSymbol } from './alerts/interfaces/late-sentry-detection-repository.requirements';
+import { VehicleOwnerRepository } from './alerts/common/vehicle-owner.repository';
+import { vehicleOwnerRepositoryRequirementsSymbol } from './alerts/interfaces/vehicle-owner-repository.requirements';
 import { SentryModeStateTrackerService } from './offensive-response/sentry-mode-state-tracker.service';
 import { VehicleAlertNotifierService } from './alerts/common/vehicle-alert-notifier.service';
 import { UserAlertNotificationService } from './alerts/common/user-alert-notification.service';
@@ -49,6 +57,7 @@ import { User } from '../entities/user.entity';
 import { NotificationPreferences } from '../entities/notification-preferences.entity';
 import { PushDeviceToken } from '../entities/push-device-token.entity';
 import { AlertEvent } from '../entities/alert-event.entity';
+import { LateSentryDetection } from '../entities/late-sentry-detection.entity';
 import { RetryManager } from './shared/retry-manager.service';
 import { GracefulShutdownService } from './shared/graceful-shutdown.service';
 import { NotificationQueueService } from './notifications/notification-queue.service';
@@ -69,7 +78,7 @@ const ociTransportStream = createOciTransportStream();
   imports: [
     LoggerModule.forRoot(getPinoConfig(ociTransportStream)),
     TypeOrmModule.forRoot(getDatabaseConfig()),
-    TypeOrmModule.forFeature([Vehicle, User, NotificationPreferences, PushDeviceToken, AlertEvent]),
+    TypeOrmModule.forFeature([Vehicle, User, NotificationPreferences, PushDeviceToken, AlertEvent, LateSentryDetection]),
     ScheduleModule.forRoot(),
     AuthModule,
     TelemetryModule,
@@ -129,6 +138,12 @@ const ociTransportStream = createOciTransportStream();
     BreakInEventTrackerService,
     VehicleBreakInDetectionSettingsService,
     CounterMeasureNotifierService,
+    LateSentryBacklog,
+    LateSentrySummaryNotifier,
+    LateSentrySummaryScheduler,
+    SentryAwarePaceTracker,
+    { provide: lateSentryDetectionRepositoryRequirementsSymbol, useClass: LateSentryDetectionRepository },
+    { provide: vehicleOwnerRepositoryRequirementsSymbol, useClass: VehicleOwnerRepository },
     {
       provide: kafkaMessageHandler,
       useClass: TelemetryMessageHandlerService,

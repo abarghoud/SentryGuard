@@ -15,6 +15,7 @@ import type { ITelegramFailureHandler } from './interfaces/telegram-failure-hand
 import { telegramRetryManager } from './telegram-retry-manager.token';
 import { RetryManager } from '../shared/retry-manager.service';
 import { CounterMeasure } from '../alerts/enums/counter-measure.enum';
+import { LateSentrySummary } from '../alerts/sentry/late-sentry-summary.types';
 
 jest.mock('../../i18n', () => ({
   __esModule: true,
@@ -789,6 +790,92 @@ describe('The TelegramService class', () => {
         await act().catch(() => undefined);
 
         expect(mockRetryManager.addToRetry).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('The sendLateSentrySummary() method', () => {
+    const summary: LateSentrySummary = {
+      claimId: '6f1c2f8e-1b9e-4a55-9a0b-2f7c1d4e8a10',
+      detectionCount: 112,
+      firstDetectedAt: new Date('2026-12-03T03:08:15.000Z'),
+      lastDetectedAt: new Date('2026-12-03T11:21:37.000Z'),
+      vin: 'XP7YGCEKXSB596540',
+    };
+
+    describe('When the user can be reached', () => {
+      let result: TelegramDeliveryResult;
+
+      beforeEach(async () => {
+        mockTelegramBotService.sendMessage.mockResolvedValue(true);
+
+        result = await service.sendLateSentrySummary(fakeUserId, summary, 'en', 'My Tesla');
+      });
+
+      it('should tell the user the Sentry events reached us late', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledWith(fakeChatId, expect.stringContaining('SENTRY EVENTS RECEIVED LATE'), undefined, expect.any(AbortSignal), false);
+      });
+
+      it('should name the vehicle', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledWith(fakeChatId, expect.stringContaining('My Tesla'), undefined, expect.any(AbortSignal), false);
+      });
+
+      it('should report the summary as sent', () => {
+        expect(result).toStrictEqual({ isDelivered: true });
+      });
+    });
+
+    describe('When the user muted notifications', () => {
+      let result: TelegramDeliveryResult;
+
+      beforeEach(async () => {
+        mockTelegramMuteService.checkIsNotificationMuted.mockResolvedValue(true);
+
+        result = await service.sendLateSentrySummary(fakeUserId, summary, 'en', 'My Tesla');
+      });
+
+      it('should not send anything', () => {
+        expect(mockTelegramBotService.sendMessage).not.toHaveBeenCalled();
+      });
+
+      it('should report that nothing was sent', () => {
+        expect(result).toStrictEqual({ isDelivered: false });
+      });
+    });
+
+    describe('When the user has no linked chat', () => {
+      let result: TelegramDeliveryResult;
+
+      beforeEach(async () => {
+        mockTelegramContextService.getChatIdFromUserId.mockResolvedValue(null);
+
+        result = await service.sendLateSentrySummary(fakeUserId, summary, 'en', 'My Tesla');
+      });
+
+      it('should report that nothing was sent', () => {
+        expect(result).toStrictEqual({ isDelivered: false });
+      });
+    });
+
+    describe('When Telegram rate-limits the bot', () => {
+      let result: TelegramDeliveryResult;
+
+      beforeEach(async () => {
+        mockTelegramBotService.sendMessage.mockRejectedValue(new TelegramError({ error_code: 429, description: 'Too Many Requests' }));
+
+        result = await service.sendLateSentrySummary(fakeUserId, summary, 'en', 'My Tesla');
+      });
+
+      it('should schedule a retry', () => {
+        expect(mockRetryManager.addToRetry).toHaveBeenCalledWith(
+          expect.any(Function),
+          expect.any(TelegramError),
+          expect.stringContaining(`telegram-late-sentry-summary-${fakeUserId}`)
+        );
+      });
+
+      it('should report that nothing was sent yet', () => {
+        expect(result).toStrictEqual({ isDelivered: false });
       });
     });
   });

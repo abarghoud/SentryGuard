@@ -84,5 +84,10 @@
   "Sentry alert": "Alerte Sentinelle",
   "Sentry alert_withVehicle": "Alerte Sentinelle - {{vehicleName}}",
   "A Sentry event was detected.": "Un événement Sentinelle a été détecté.",
-  "Delayed alert: detected {{delay}} ago.": "Alerte retardée : détectée il y a {{delay}}."
+  "Delayed alert: detected {{delay}} ago.": "Alerte retardée : détectée il y a {{delay}}.",
+  "lateSentrySummary_one": "Un événement Sentinelle, détecté à {{from}} (heure de Paris), nous est parvenu en retard.",
+  "lateSentrySummary_other": "{{count}} événements Sentinelle, détectés entre {{from}} et {{to}} (heure de Paris), nous sont parvenus en retard.",
+  "SENTRY EVENTS RECEIVED LATE": "ÉVÉNEMENTS SENTINELLE REÇUS EN RETARD",
+  "Sentry events received late": "Événements Sentinelle reçus en retard",
+  "Sentry events received late_withVehicle": "Événements Sentinelle reçus en retard - {{vehicleName}}"
 }

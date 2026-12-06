@@ -3,6 +3,7 @@ import { TelegramMuteService } from './telegram-mute.service';
 import { TelegramContextService } from './telegram-context.service';
 import { TelegramBotUpdateService } from './telegram-bot-update.service';
 import { CounterMeasure } from '../alerts/enums/counter-measure.enum';
+import { LateSentrySummary } from '../alerts/sentry/late-sentry-summary.types';
 import { TelegramMessageSender } from './telegram-message-sender.service';
 import { TelegramSendAttempt } from './telegram-send-attempt.enum';
 import { TelegramSendFailurePolicy } from './telegram-send-failure-policy.service';
@@ -11,6 +12,7 @@ import { TelegramAlertInfo, TelegramDeliveryResult, TelegramKeyboard, TelegramMe
 import {
   formatBreakInAlertMessage,
   formatCounterMeasureMessage,
+  formatLateSentrySummaryMessage,
   formatSentryAlertMessage,
 } from './telegram-alert-message.util';
 
@@ -65,6 +67,15 @@ export class TelegramService {
     counterMeasures: CounterMeasure[],
   ): Promise<TelegramDeliveryResult> {
     return await this.sendNotice(userId, formatCounterMeasureMessage(alertInfo, userLanguage, counterMeasures), telegramMessageKinds.counterMeasureNotice);
+  }
+
+  public async sendLateSentrySummary(
+    userId: string,
+    summary: LateSentrySummary,
+    userLanguage: 'en' | 'fr',
+    displayName?: string,
+  ): Promise<TelegramDeliveryResult> {
+    return await this.sendNotice(userId, formatLateSentrySummaryMessage(summary, displayName, userLanguage), telegramMessageKinds.lateSentrySummary);
   }
 
   private async sendAlert(request: TelegramAlertRequest): Promise<boolean> {

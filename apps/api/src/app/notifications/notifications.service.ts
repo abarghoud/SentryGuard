@@ -16,8 +16,9 @@ import {
   PushAlertContext,
   PushCounterMeasureContext,
   PushDeliveryResult,
+  PushLateSentrySummaryContext,
 } from './notifications.types';
-import { resolveAlertPushTexts, resolveCounterMeasurePushTexts } from './push-alert-texts.util';
+import { resolveAlertPushTexts, resolveCounterMeasurePushTexts, resolveLateSentrySummaryPushTexts } from './push-alert-texts.util';
 
 @Injectable()
 export class NotificationsService {
@@ -143,6 +144,14 @@ export class NotificationsService {
 
   public async sendCounterMeasurePush(context: PushCounterMeasureContext): Promise<PushDeliveryResult> {
     return await this.sendRegularPush(resolveCounterMeasurePushTexts(context), { ...context, type: AlertEventType.BreakIn });
+  }
+
+  public async sendLateSentrySummaryPush(context: PushLateSentrySummaryContext): Promise<PushDeliveryResult> {
+    if (await this.isMuted(context.userId)) {
+      return { isDelivered: false };
+    }
+
+    return await this.sendRegularPush(resolveLateSentrySummaryPushTexts(context), { ...context, type: AlertEventType.Sentry, vin: context.summary.vin });
   }
 
   private async sendRegularPush(content: PushAlertContent, context: Omit<PushAlertContext, 'alertSound' | 'severity'>): Promise<PushDeliveryResult> {

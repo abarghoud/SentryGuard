@@ -12,6 +12,7 @@ import { TelegramConfig, TelegramLinkStatus } from '../../entities/telegram-conf
 import { AlertEventSeverity, AlertEventType } from '../../entities/alert-event.entity';
 import { AlertSound } from '../alerts/enums/alert-sound.enum';
 import { CounterMeasure } from '../alerts/enums/counter-measure.enum';
+import { LateSentrySummary } from '../alerts/sentry/late-sentry-summary.types';
 
 describe('The NotificationsService class', () => {
   const fakeUserId = 'user-123';
@@ -110,6 +111,73 @@ describe('The NotificationsService class', () => {
         mockPushDeviceTokenRepository.find.mockResolvedValue([{ ...createDevice(), critical_only: true } as PushDeviceToken]);
 
         result = await service.sendCounterMeasurePush(counterMeasureContext);
+      });
+
+      it('should not send any push', () => {
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('should report that nothing was sent', () => {
+        expect(result).toStrictEqual({ isDelivered: false });
+      });
+    });
+  });
+
+  describe('The sendLateSentrySummaryPush() method', () => {
+    const summary: LateSentrySummary = {
+      claimId: '6f1c2f8e-1b9e-4a55-9a0b-2f7c1d4e8a10',
+      detectionCount: 112,
+      firstDetectedAt: new Date('2026-12-03T03:08:15.000Z'),
+      lastDetectedAt: new Date('2026-12-03T11:21:37.000Z'),
+      vin: 'XP7YGCEKXSB596540',
+    };
+    const summaryContext = { summary, userId: fakeUserId, userLanguage: 'fr' as const, vehicleName: 'Ma Tesla' };
+
+    describe('When the user has a device accepting regular notifications', () => {
+      let result: PushDeliveryResult;
+
+      beforeEach(async () => {
+        mockPreferencesRepository.findOne.mockResolvedValue({ muted_until: null, telegram_enabled: true, userId: fakeUserId } as NotificationPreferences);
+
+        result = await service.sendLateSentrySummaryPush(summaryContext);
+      });
+
+      it('should report the push as sent', () => {
+        expect(result).toStrictEqual({ isDelivered: true });
+      });
+
+      it('should name the vehicle in the title', () => {
+        expect(lastPushPayload().title).toBe('Événements Sentinelle reçus en retard - Ma Tesla');
+      });
+
+      it('should give the number of late detections in the body', () => {
+        expect(lastPushPayload().body).toContain('112 événements Sentinelle');
+      });
+
+      it('should use the regular alerts channel', () => {
+        expect(lastPushPayload().channelId).toBe('sentryguard-alerts');
+      });
+
+      it('should play the phone default sound', () => {
+        expect(lastPushPayload().sound).toBe('default');
+      });
+
+      it('should keep the VIN so tapping opens the vehicle camera', () => {
+        expect(lastPushPayload().data.vin).toBe('XP7YGCEKXSB596540');
+      });
+    });
+
+    describe('When the user muted notifications', () => {
+      let result: PushDeliveryResult;
+
+      beforeEach(async () => {
+        mockPreferencesRepository.findOne.mockResolvedValue({
+          muted_until: new Date(Date.now() + 3600000),
+          telegram_enabled: true,
+          userId: fakeUserId,
+        } as NotificationPreferences);
+
+        result = await service.sendLateSentrySummaryPush(summaryContext);
       });
 
       it('should not send any push', () => {

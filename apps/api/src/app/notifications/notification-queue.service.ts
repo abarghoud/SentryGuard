@@ -62,6 +62,14 @@ export class NotificationQueueService implements OnModuleDestroy {
     return true;
   }
 
+  public isAcceptingJobs(): boolean {
+    return !this.isStopping;
+  }
+
+  public hasRoomFor(jobCount: number): boolean {
+    return !this.isStopping && this.getQueuedJobCount() + jobCount <= this.maxQueueSize;
+  }
+
   public has(alertEventId: string): boolean {
     return this.queuedAlertEventIds.has(alertEventId);
   }

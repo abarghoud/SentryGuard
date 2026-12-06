@@ -12,6 +12,7 @@ import { PushDeviceToken } from '../entities/push-device-token.entity';
 import { AlertEvent } from '../entities/alert-event.entity';
 import { UserSession } from '../entities/user-session.entity';
 import { Supporter } from '../entities/supporter.entity';
+import { LateSentryDetection } from '../entities/late-sentry-detection.entity';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -66,7 +67,7 @@ export const getDatabaseConfig = (): TypeOrmModuleOptions => {
     username: databaseUser,
     password: databasePassword,
     database: databaseName,
-    entities: [User, Vehicle, TelegramConfig, UserConsent, Waitlist, FeatureAnnouncement, UserDismissedAnnouncement, NotificationPreferences, PushDeviceToken, AlertEvent, UserSession, Supporter],
+    entities: [User, Vehicle, TelegramConfig, UserConsent, Waitlist, FeatureAnnouncement, UserDismissedAnnouncement, NotificationPreferences, PushDeviceToken, AlertEvent, UserSession, Supporter, LateSentryDetection],
     synchronize,
     migrationsRun,
     migrations: ['dist/migrations/*.js'],

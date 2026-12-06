@@ -84,5 +84,10 @@
   "Sentry alert": "Sentry alert",
   "Sentry alert_withVehicle": "Sentry alert - {{vehicleName}}",
   "A Sentry event was detected.": "A Sentry event was detected.",
-  "Delayed alert: detected {{delay}} ago.": "Delayed alert: detected {{delay}} ago."
+  "Delayed alert: detected {{delay}} ago.": "Delayed alert: detected {{delay}} ago.",
+  "lateSentrySummary_one": "One Sentry event, detected at {{from}} (Paris time), reached us late.",
+  "lateSentrySummary_other": "{{count}} Sentry events, detected between {{from}} and {{to}} (Paris time), reached us late.",
+  "SENTRY EVENTS RECEIVED LATE": "SENTRY EVENTS RECEIVED LATE",
+  "Sentry events received late": "Sentry events received late",
+  "Sentry events received late_withVehicle": "Sentry events received late - {{vehicleName}}"
 }

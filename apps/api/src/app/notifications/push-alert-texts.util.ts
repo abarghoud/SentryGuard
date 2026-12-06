@@ -2,7 +2,13 @@ import { AlertEventType } from '../../entities/alert-event.entity';
 import i18n from '../../i18n';
 import { describeCounterMeasures } from '../alerts/common/counter-measure-description.util';
 import { describeLateDelivery } from '../alerts/common/late-delivery-notice.util';
-import { PushAlertContent, PushAlertContext, PushCounterMeasureContext } from './notifications.types';
+import { describeLateSentrySummary } from '../alerts/common/late-sentry-summary-text.util';
+import {
+  PushAlertContent,
+  PushAlertContext,
+  PushCounterMeasureContext,
+  PushLateSentrySummaryContext,
+} from './notifications.types';
 
 interface AlertPushTextKeys {
   bodyKey: string;
@@ -29,5 +35,12 @@ export function resolveCounterMeasurePushTexts({ counterMeasures, userLanguage, 
   return {
     body: describeCounterMeasures(counterMeasures, userLanguage),
     title: i18n.t('Response triggered', { context: 'withVehicle', lng: userLanguage, vehicleName }),
+  };
+}
+
+export function resolveLateSentrySummaryPushTexts({ summary, userLanguage, vehicleName }: PushLateSentrySummaryContext): PushAlertContent {
+  return {
+    body: describeLateSentrySummary(summary, userLanguage),
+    title: i18n.t('Sentry events received late', { context: 'withVehicle', lng: userLanguage, vehicleName }),
   };
 }

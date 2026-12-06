@@ -2,7 +2,9 @@ import i18n from '../../i18n';
 import { resolveVehicleLabel } from '../../common/utils/vehicle-label.util';
 import { describeCounterMeasures } from '../alerts/common/counter-measure-description.util';
 import { describeLateDelivery } from '../alerts/common/late-delivery-notice.util';
+import { describeLateSentrySummary } from '../alerts/common/late-sentry-summary-text.util';
 import { CounterMeasure } from '../alerts/enums/counter-measure.enum';
+import { LateSentrySummary } from '../alerts/sentry/late-sentry-summary.types';
 import { TelegramAlertInfo } from './telegram.types';
 
 export function formatSentryAlertMessage({ detectedAt, display_name, vin }: TelegramAlertInfo, lng: 'en' | 'fr'): string {
@@ -40,6 +42,16 @@ export function formatCounterMeasureMessage(
 🚗 <b>${i18n.t('Vehicle', { lng })}:</b> ${resolveVehicleLabel(display_name, vin)}
 
 <i>${describeCounterMeasures(counterMeasures, lng)}</i>
+  `.trim();
+}
+
+export function formatLateSentrySummaryMessage(summary: LateSentrySummary, displayName: string | undefined, lng: 'en' | 'fr'): string {
+  return `
+🕓 <b>${i18n.t('SENTRY EVENTS RECEIVED LATE', { lng })}</b>
+
+🚗 <b>${i18n.t('Vehicle', { lng })}:</b> ${resolveVehicleLabel(displayName, summary.vin)}
+
+<i>${describeLateSentrySummary(summary, lng)}</i>
   `.trim();
 }
 
