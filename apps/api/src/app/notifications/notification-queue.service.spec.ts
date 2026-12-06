@@ -152,6 +152,51 @@ describe('The NotificationQueueService class', () => {
     });
   });
 
+  describe('The isAcceptingJobs() method', () => {
+    describe('When the queue is running', () => {
+      it('should accept new jobs', () => {
+        expect(new NotificationQueueService(mockRateLimiter, 100, 2).isAcceptingJobs()).toBe(true);
+      });
+    });
+
+    describe('When the queue is draining for shutdown', () => {
+      it('should refuse new jobs', async () => {
+        const service = new NotificationQueueService(mockRateLimiter, 100, 2);
+
+        await service.drain(0);
+
+        expect(service.isAcceptingJobs()).toBe(false);
+      });
+    });
+  });
+
+  describe('The hasRoomFor() method', () => {
+    describe('When the queue can take every job asked for', () => {
+      it('should say there is room', () => {
+        expect(new NotificationQueueService(mockRateLimiter, 2, 1).hasRoomFor(2)).toBe(true);
+      });
+    });
+
+    describe('When the queue cannot take every job asked for', () => {
+      it('should say there is no room', () => {
+        const service = new NotificationQueueService(mockRateLimiter, 2, 1);
+        service.enqueue(() => new Promise<void>(() => undefined), { label: 'SLOW', vin: 'VIN-1' });
+
+        expect(service.hasRoomFor(2)).toBe(false);
+      });
+    });
+
+    describe('When the queue is draining for shutdown', () => {
+      it('should say there is no room', async () => {
+        const service = new NotificationQueueService(mockRateLimiter, 100, 2);
+
+        await service.drain(0);
+
+        expect(service.hasRoomFor(1)).toBe(false);
+      });
+    });
+  });
+
   describe('The has() method', () => {
     it('should return false for an unknown alert event id', () => {
       const service = new NotificationQueueService(mockRateLimiter, 100, 2);

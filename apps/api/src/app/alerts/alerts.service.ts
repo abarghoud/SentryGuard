@@ -48,19 +48,23 @@ export class AlertsService {
     vehicleDisplayName?: string,
     muted = false
   ): Promise<string> {
-    const savedEvent = await this.alertEventRepository.save(
-      this.alertEventRepository.create({
-        muted,
-        notification_status: AlertEventNotificationStatus.Pending,
-        userId,
-        vin,
-        type,
-        severity,
-        vehicle_display_name: vehicleDisplayName,
-      })
-    );
-    await this.deleteOldAlertEvents(userId);
+    return await this.save({ muted, notification_status: AlertEventNotificationStatus.Pending, severity, type, userId, vehicle_display_name: vehicleDisplayName, vin });
+  }
 
+  public async recordAlreadyNotified(
+    userId: string,
+    vin: string,
+    type: AlertEventType,
+    severity: AlertEventSeverity,
+    vehicleDisplayName?: string,
+    muted = false
+  ): Promise<string> {
+    return await this.save({ muted, notification_status: AlertEventNotificationStatus.Sent, severity, type, userId, vehicle_display_name: vehicleDisplayName, vin });
+  }
+
+  private async save(fields: Pick<AlertEvent, 'muted' | 'severity' | 'type' | 'userId' | 'vin'> & Partial<AlertEvent>): Promise<string> {
+    const savedEvent = await this.alertEventRepository.save(this.alertEventRepository.create(fields));
+    await this.deleteOldAlertEvents(fields.userId);
     return savedEvent.id;
   }
 

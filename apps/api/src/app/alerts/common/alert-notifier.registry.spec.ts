@@ -29,6 +29,7 @@ describe('The AlertNotifierRegistry class', () => {
     mockKeyboardBuilder = mock<TelegramKeyboardBuilderService>();
     mockTelegramService.sendSentryAlert.mockResolvedValue(true);
     mockTelegramService.sendBreakInAlert.mockResolvedValue(true);
+    mockTelegramService.sendPanicAlert.mockResolvedValue(true);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -76,6 +77,27 @@ describe('The AlertNotifierRegistry class', () => {
 
       it('should send a break-in alert through the telegram service', () => {
         expect(mockTelegramService.sendBreakInAlert).toHaveBeenCalledWith(
+          'user-1',
+          { detectedAt: fakeDetectedAt, vin: 'VIN-1', display_name: 'My Tesla' },
+          'fr',
+          { inline_keyboard: [] },
+          false
+        );
+      });
+    });
+
+    describe('When the alert type is Panic', () => {
+      beforeEach(async () => {
+        mockKeyboardBuilder.buildBreakInAlertKeyboard.mockReturnValue({ inline_keyboard: [] });
+        await registry.notify(buildPayload(AlertEventType.Panic), 'fr');
+      });
+
+      it('should build the break-in keyboard', () => {
+        expect(mockKeyboardBuilder.buildBreakInAlertKeyboard).toHaveBeenCalledWith('user-1', 'fr');
+      });
+
+      it('should send an alarm alert through the telegram service', () => {
+        expect(mockTelegramService.sendPanicAlert).toHaveBeenCalledWith(
           'user-1',
           { detectedAt: fakeDetectedAt, vin: 'VIN-1', display_name: 'My Tesla' },
           'fr',

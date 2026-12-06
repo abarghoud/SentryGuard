@@ -27,6 +27,6 @@ export class VehicleAlertSoundResolverService {
   }
 
   private pickConfiguredSound(vehicle: Vehicle, type: AlertEventType): string {
-    return type === AlertEventType.BreakIn ? vehicle.break_in_alert_sound : vehicle.sentry_alert_sound;
+    return type === AlertEventType.Sentry ? vehicle.sentry_alert_sound : vehicle.break_in_alert_sound;
   }
 }

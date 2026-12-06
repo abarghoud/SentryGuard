@@ -6,24 +6,19 @@ import { NotificationPreferences } from '../../entities/notification-preferences
 import { PushDeviceToken } from '../../entities/push-device-token.entity';
 import { TelegramConfig, TelegramLinkStatus } from '../../entities/telegram-config.entity';
 import { AlertEventSeverity, AlertEventType } from '../../entities/alert-event.entity';
-import i18n from '../../i18n';
 import { AlertSound } from '../alerts/enums/alert-sound.enum';
-import { describeCounterMeasures } from '../alerts/common/counter-measure-description.util';
-import { describeLateDelivery } from '../alerts/common/late-delivery-notice.util';
 import { ExpoPushClient } from './expo-push.client';
 import { ExpoPushError } from './expo-push.error';
 import { NotificationPreferencesRepository } from './notification-preferences.repository';
 import {
   NotificationPreferencesDto,
+  PushAlertContent,
   PushAlertContext,
   PushCounterMeasureContext,
   PushDeliveryResult,
+  PushLateSentrySummaryContext,
 } from './notifications.types';
-
-interface PushAlertContent {
-  body: string;
-  title: string;
-}
+import { resolveAlertPushTexts, resolveCounterMeasurePushTexts, resolveLateSentrySummaryPushTexts } from './push-alert-texts.util';
 
 @Injectable()
 export class NotificationsService {
@@ -140,7 +135,7 @@ export class NotificationsService {
 
     await this.dispatchPushToDevices(
       eligibleDevices,
-      this.resolveAlertTexts(context),
+      resolveAlertPushTexts(context),
       context
     );
 
@@ -148,22 +143,25 @@ export class NotificationsService {
   }
 
   public async sendCounterMeasurePush(context: PushCounterMeasureContext): Promise<PushDeliveryResult> {
+    return await this.sendRegularPush(resolveCounterMeasurePushTexts(context), { ...context, type: AlertEventType.BreakIn });
+  }
+
+  public async sendLateSentrySummaryPush(context: PushLateSentrySummaryContext): Promise<PushDeliveryResult> {
+    if (await this.isMuted(context.userId)) {
+      return { isDelivered: false };
+    }
+
+    return await this.sendRegularPush(resolveLateSentrySummaryPushTexts(context), { ...context, type: AlertEventType.Sentry, vin: context.summary.vin });
+  }
+
+  private async sendRegularPush(content: PushAlertContent, context: Omit<PushAlertContext, 'alertSound' | 'severity'>): Promise<PushDeliveryResult> {
     const eligibleDevices = await this.findEligibleDevices(context.userId, AlertEventSeverity.Warning);
 
     if (eligibleDevices.length === 0) {
       return { isDelivered: false };
     }
 
-    await this.dispatchPushToDevices(eligibleDevices, this.resolveCounterMeasureTexts(context), {
-      alertSound: AlertSound.PhoneDefault,
-      severity: AlertEventSeverity.Warning,
-      type: AlertEventType.BreakIn,
-      userId: context.userId,
-      userLanguage: context.userLanguage,
-      vehicleName: context.vehicleName,
-      vin: context.vin,
-    });
-
+    await this.dispatchPushToDevices(eligibleDevices, content, { ...context, alertSound: AlertSound.PhoneDefault, severity: AlertEventSeverity.Warning });
     return { isDelivered: true };
   }
 
@@ -191,27 +189,6 @@ export class NotificationsService {
       const firstError = (results[0] as PromiseRejectedResult).reason;
       throw firstError;
     }
-  }
-
-  private resolveAlertTexts({ detectedAt, type, userLanguage: lng, vehicleName }: PushAlertContext): PushAlertContent {
-    const context = vehicleName ? 'withVehicle' : undefined;
-    const [bodyKey, titleKey] = type === AlertEventType.BreakIn
-      ? ['A break-in attempt was detected.', 'Intrusion alert']
-      : ['A Sentry event was detected.', 'Sentry alert'];
-    const lateDeliveryNotice = describeLateDelivery(detectedAt, lng);
-    const body = i18n.t(bodyKey, { lng });
-
-    return {
-      body: lateDeliveryNotice ? `${body}\n${lateDeliveryNotice}` : body,
-      title: i18n.t(titleKey, { context, lng, vehicleName }),
-    };
-  }
-
-  private resolveCounterMeasureTexts({ counterMeasures, userLanguage, vehicleName }: PushCounterMeasureContext): PushAlertContent {
-    return {
-      body: describeCounterMeasures(counterMeasures, userLanguage),
-      title: i18n.t('Response triggered', { context: 'withVehicle', lng: userLanguage, vehicleName }),
-    };
   }
 
   private async findPushDevice(userId: string, token: string): Promise<PushDeviceToken | null> {

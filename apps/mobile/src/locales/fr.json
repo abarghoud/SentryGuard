@@ -11,6 +11,8 @@
   "alerts.error": "Impossible de charger les alertes.",
   "alerts.event.break_in.message": "Une tentative d’intrusion a été détectée.",
   "alerts.event.break_in.title": "Alerte intrusion",
+  "alerts.event.panic.message": "L’alarme du véhicule s’est déclenchée.",
+  "alerts.event.panic.title": "Alarme déclenchée",
   "alerts.event.sentry.message": "Un événement Sentinelle a été détecté.",
   "alerts.event.sentry.title": "Alerte Sentinelle",
   "alerts.filter.all": "Tout",

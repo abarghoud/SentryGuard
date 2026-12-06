@@ -1,0 +1,28 @@
+const DEFAULT_SENTRY_ALERT_MAX_EVENT_AGE_SECONDS = 300;
+const DEFAULT_SENTRY_LATE_SUMMARY_SETTLE_SECONDS = 60;
+const DEFAULT_SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS = 600;
+const MILLISECONDS_PER_SECOND = 1_000;
+
+function resolvePositiveSecondsInMs(envName: string, defaultSeconds: number): number {
+  const parsed = parseInt(process.env[envName] ?? '', 10);
+  return (Number.isFinite(parsed) && parsed > 0 ? parsed : defaultSeconds) * MILLISECONDS_PER_SECOND;
+}
+
+export const SENTRY_ALERT_MAX_EVENT_AGE_MS = resolvePositiveSecondsInMs(
+  'SENTRY_ALERT_MAX_EVENT_AGE_SECONDS',
+  DEFAULT_SENTRY_ALERT_MAX_EVENT_AGE_SECONDS
+);
+
+export const SENTRY_LATE_SUMMARY_SETTLE_MS = resolvePositiveSecondsInMs(
+  'SENTRY_LATE_SUMMARY_SETTLE_SECONDS',
+  DEFAULT_SENTRY_LATE_SUMMARY_SETTLE_SECONDS
+);
+
+export const SENTRY_LATE_SUMMARY_MAX_WAIT_MS = resolvePositiveSecondsInMs(
+  'SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS',
+  DEFAULT_SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS
+);
+
+export const SENTRY_LATE_SUMMARY_FLUSH_INTERVAL_MS = 15_000;
+
+export const SENTRY_LATE_SUMMARY_CLAIM_LEASE_MS = 300_000;

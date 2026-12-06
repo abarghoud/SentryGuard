@@ -24,6 +24,7 @@ import { VehicleAlertSoundResolverService } from './vehicle-alert-sound-resolver
 import { AlertSound, DEFAULT_ALERT_SOUND } from '../enums/alert-sound.enum';
 import { AlertEventSeverity, AlertEventType } from '../../../entities/alert-event.entity';
 import { NotificationChannel } from '../enums/notification-channel.enum';
+import { TelegramChatThrottledError } from '../../telegram/telegram-chat-throttled.error';
 
 describe('The VehicleAlertNotifierService class', () => {
   let service: VehicleAlertNotifierService;
@@ -504,6 +505,35 @@ describe('The VehicleAlertNotifierService class', () => {
         });
       });
 
+      describe('When Telegram defers the alert because the chat is busy', () => {
+        beforeEach(async () => {
+          mockNotificationsService.sendPushAlert.mockResolvedValue(false);
+          mockAlertNotifierRegistry.notify.mockRejectedValue(new TelegramChatThrottledError('chat-1', 3000));
+
+          await service.dispatch(config);
+          await executeEnqueuedTasks();
+        });
+
+        it('should not hand the deferral to the notification queue as a failure', async () => {
+          mockAlertNotifierRegistry.notify.mockRejectedValue(new TelegramChatThrottledError('chat-1', 3000));
+          await service.dispatch(config);
+
+          await expect(executeEnqueuedTasks()).resolves.not.toThrow();
+        });
+
+        it('should log ALERT_CHANNEL_DEFERRED as a warning', () => {
+          expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[ALERT_CHANNEL_DEFERRED][corr-123] user=user-1 alert=alert-user-1 failed=telegram'));
+        });
+
+        it('should not log it as an error', () => {
+          expect(errorSpy).not.toHaveBeenCalled();
+        });
+
+        it('should still count a failed attempt so the sweep sends it later', () => {
+          expect(mockAlertNotificationStateService.recordNotificationAttemptFailure).toHaveBeenCalledWith('alert-user-1', [], expect.any(Object));
+        });
+      });
+
       describe('When the user has no reachable channel at all', () => {
         beforeEach(async () => {
           mockNotificationsService.sendPushAlert.mockResolvedValue(false);
@@ -752,6 +782,23 @@ describe('The VehicleAlertNotifierService class', () => {
         const detectedAtMs = (detectedAt as Date).getTime();
 
         expect(detectedAtMs >= dispatchStartedAt && detectedAtMs <= dispatchEndedAt).toBe(true);
+      });
+    });
+
+    describe('When the alert carries the time the vehicle detected it', () => {
+      const vehicleDetectedAt = new Date('2026-12-03T03:10:00.000Z');
+
+      beforeEach(async () => {
+        mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla' } as Vehicle]);
+        mockUserLanguageService.getUserLanguage.mockResolvedValue('en');
+        mockAlertNotificationStateService.leaseNotification.mockResolvedValue({ isLeased: true });
+
+        await service.dispatch({ ...config, detectedAt: vehicleDetectedAt });
+        await executeEnqueuedTasks();
+      });
+
+      it('should date the push alert with the vehicle detection time', () => {
+        expect(mockNotificationsService.sendPushAlert.mock.calls[0][0].detectedAt).toStrictEqual(vehicleDetectedAt);
       });
     });
 

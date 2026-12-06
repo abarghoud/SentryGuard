@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
-import { AlertEvent, AlertEventSeverity, AlertEventType } from '../../entities/alert-event.entity';
+import { AlertEvent, AlertEventNotificationStatus, AlertEventSeverity, AlertEventType } from '../../entities/alert-event.entity';
 import { AlertsService } from './alerts.service';
 
 describe('The AlertsService class', () => {
@@ -118,6 +118,33 @@ describe('The AlertsService class', () => {
         expect(mockAlertEventRepository.create).toHaveBeenCalledWith(
           expect.objectContaining({ muted: true })
         );
+      });
+    });
+  });
+  describe('The recordAlreadyNotified() method', () => {
+    describe('When the user was already notified of the alert another way', () => {
+      let result: string;
+
+      beforeEach(async () => {
+        mockAlertEventRepository.save.mockResolvedValue({ id: fakeAlertId });
+        mockAlertEventRepository.find.mockResolvedValue([]);
+        result = await service.recordAlreadyNotified(fakeUserId, 'VIN-1', AlertEventType.Sentry, AlertEventSeverity.Warning, 'My Tesla', true);
+      });
+
+      it('should return the created alert id', () => {
+        expect(result).toBe(fakeAlertId);
+      });
+
+      it('should store it as sent, so the notification sweep never sends it again', () => {
+        expect(mockAlertEventRepository.create).toHaveBeenCalledWith({
+          muted: true,
+          notification_status: AlertEventNotificationStatus.Sent,
+          severity: AlertEventSeverity.Warning,
+          type: AlertEventType.Sentry,
+          userId: fakeUserId,
+          vehicle_display_name: 'My Tesla',
+          vin: 'VIN-1',
+        });
       });
     });
   });

@@ -45,6 +45,12 @@ describe('The resolveAlertTitleKey() function', () => {
     });
   });
 
+  describe('When the alert is the vehicle alarm', () => {
+    it('should return the alarm title key', () => {
+      expect(resolveAlertTitleKey(createAlert(AlertEventType.Panic, AlertEventSeverity.Critical))).toBe('alerts.event.panic.title');
+    });
+  });
+
   describe('When the alert is a Sentry event', () => {
     it('should return the sentry title key', () => {
       expect(resolveAlertTitleKey(createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning))).toBe(

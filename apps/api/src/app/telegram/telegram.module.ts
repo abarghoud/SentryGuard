@@ -2,6 +2,8 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TelegramService } from './telegram.service';
 import { TelegramMessageSender } from './telegram-message-sender.service';
+import { TelegramChatThrottle } from './telegram-chat-throttle.service';
+import { TelegramSendFailurePolicy } from './telegram-send-failure-policy.service';
 import { TelegramBotService } from './telegram-bot.service';
 import { TelegramWebhookRegistrationService } from './telegram-webhook-registration.service';
 import { TelegramController } from './telegram.controller';
@@ -41,6 +43,8 @@ import { OffensiveResponseModule } from '../offensive-response/offensive-respons
   providers: [
     TelegramService,
     TelegramMessageSender,
+    TelegramChatThrottle,
+    TelegramSendFailurePolicy,
     TelegramBotService,
     TelegramWebhookRegistrationService,
     DistributedLockService,

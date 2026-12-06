@@ -1,6 +1,12 @@
 import { AlertEventSeverity, AlertEventType } from '../../entities/alert-event.entity';
 import { AlertSound } from '../alerts/enums/alert-sound.enum';
 import { CounterMeasure } from '../alerts/enums/counter-measure.enum';
+import { LateSentrySummary } from '../alerts/sentry/late-sentry-summary.types';
+
+export interface PushAlertContent {
+  body: string;
+  title: string;
+}
 
 export interface PushAlertContext {
   alertSound: AlertSound;
@@ -20,6 +26,13 @@ export interface PushCounterMeasureContext {
   userLanguage: 'en' | 'fr';
   vehicleName: string;
   vin: string;
+}
+
+export interface PushLateSentrySummaryContext {
+  summary: LateSentrySummary;
+  userId: string;
+  userLanguage: 'en' | 'fr';
+  vehicleName: string;
 }
 
 export interface PushDeliveryResult {

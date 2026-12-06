@@ -34,6 +34,7 @@ export class AlertNotifierRegistry {
     this.notifiers = new Map<AlertEventType, TelegramNotifier>([
       [AlertEventType.Sentry, (payload, userLanguage) => this.notifySentry(payload, userLanguage)],
       [AlertEventType.BreakIn, (payload, userLanguage) => this.notifyBreakIn(payload, userLanguage)],
+      [AlertEventType.Panic, (payload, userLanguage) => this.notifyPanic(payload, userLanguage)],
     ]);
   }
 
@@ -63,5 +64,10 @@ export class AlertNotifierRegistry {
   private async notifyBreakIn(payload: AlertNotifierPayload, userLanguage: 'en' | 'fr'): Promise<boolean> {
     const keyboard = this.keyboardBuilder.buildBreakInAlertKeyboard(payload.userId, userLanguage);
     return this.telegramService.sendBreakInAlert(payload.userId, this.buildAlertInfo(payload), userLanguage, keyboard, false);
+  }
+
+  private async notifyPanic(payload: AlertNotifierPayload, userLanguage: 'en' | 'fr'): Promise<boolean> {
+    const keyboard = this.keyboardBuilder.buildBreakInAlertKeyboard(payload.userId, userLanguage);
+    return this.telegramService.sendPanicAlert(payload.userId, this.buildAlertInfo(payload), userLanguage, keyboard, false);
   }
 }

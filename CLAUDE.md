@@ -159,7 +159,7 @@ The system uses `CloudflareThrottlerGuard` (`apps/api/src/common/guards/`), regi
 2. **Kafka** → topic from `KAFKA_TOPIC` (code/local-dev default `TeslaLogger_V`; self-host/fleet-telemetry use `FleetTelemetry_V` — see Known Gotchas)
 3. **KafkaService** (`apps/api/src/app/messaging/kafka/kafka.service.ts`) → consumes batches (concurrency-limited); providers are wired in `app.module.ts`, not a dedicated module
 4. **TelemetryMessageHandlerService** (`apps/api/src/app/telemetry/handlers/`) → `JSON.parse`s the payload and validates with **class-validator** via `TelemetryValidationService`, then fans out with `Promise.allSettled`
-5. **SentryAlertHandlerService** / **BreakInAlertHandlerService** (`apps/api/src/app/alerts/`) → interpret events (break-in waits a per-vehicle reaction delay and suppresses false positives via `BreakInEventTrackerService` — see Break-in Detection below)
+5. **SentryAlertHandlerService** / **BreakInAlertHandlerService** (`apps/api/src/app/alerts/`) → interpret events (an `Aware` older than 5 min is held back for a summary — see Late Sentry Events below; break-in waits a per-vehicle reaction delay and suppresses false positives via `BreakInEventTrackerService` — see Break-in Detection below)
 6. **VehicleAlertNotifierService** (`apps/api/src/app/alerts/common/`) → central fan-out: persists `AlertEvent`s, notifies each user over **Telegram + mobile push**, and triggers the offensive response
 
 > ⚠️ The payload is **JSON at the API layer, not Protobuf** — protobuf decoding happens upstream in the fleet-telemetry server. (`@types/google-protobuf` is a leftover dependency.)
@@ -171,10 +171,19 @@ The system uses `CloudflareThrottlerGuard` (`apps/api/src/common/guards/`), regi
 
 ### Notification Channels (Telegram + Mobile Push)
 Notifications are **dual-channel**, fanned out in `VehicleAlertNotifierService.notifyUser()`:
-- **Telegram** — `TelegramService` (Telegraf). Mute is enforced here via `TelegramMuteService.checkIsNotificationMuted`.
+- **Telegram** — `TelegramService` (Telegraf). Mute is enforced here via `TelegramMuteService.checkIsNotificationMuted`. What happens to a failed send (blocked bot, retry through `RetryManager`, or the error handed back to the caller) is decided by `TelegramSendFailurePolicy`; the per-kind labels and priorities are in `telegram-message-kind.config.ts`. Every send goes through `TelegramChatThrottle` in `TelegramMessageSender`: one message per chat per `TELEGRAM_CHAT_MIN_INTERVAL_MS` (1 s, Telegram's per-chat limit), in memory per instance. A message waits at most `TELEGRAM_CHAT_MAX_WAIT_MS` (2 s) for its chat, so a busy chat never holds the 5 notification workers; past that it fails with `TelegramChatThrottledError` (`[TELEGRAM_CHAT_THROTTLED]`) before reaching Telegram, and the notification sweep (alerts) or `RetryManager` (notices) sends it later. Such a deferral is logged at WARN, as `[ALERT_CHANNEL_DEFERRED]` for an alert, so it never counts as an `[ALERT_DELIVERY_FAILED]` error, and the notification queue does not log the job as failed (`AlertChannelDeliveryError.isDeferral`). Break-in alerts are sent with `TelegramMessagePriority.Critical` and wait for their turn as long as the 11 s send budget allows, so Sentry alerts, notices or summaries booked first never push them to the sweep. A 429 holds the chat for its `retry_after` (`[TELEGRAM_RATE_LIMITED]`) and is waited out and retried once if it fits the remaining send budget, otherwise the sweep or `RetryManager` takes over; it never goes through the immediate fresh-connection retry. A message already waiting for its turn when the 429 arrives checks the hold when it wakes: it takes a new turn after the hold if its remaining wait allows, and is refused without being sent otherwise.
 - **Mobile push** — `NotificationsService.sendPushAlert()` → Expo push API (`https://exp.host/--/api/v2/push/send`). Stale tokens (`DeviceNotRegistered`) are deleted automatically; Android routes critical vs normal via channels `sentryguard-critical-alerts-v5` / `sentryguard-alerts`.
 
 Devices register through `NotificationsController` (`POST/DELETE /notifications/push-token`, `GET/POST /notifications/preferences`). Entities: `PushDeviceToken` (per-device flags), `NotificationPreferences` (global `telegram_enabled`).
+
+### Late Sentry Events (one summary per vehicle)
+- A vehicle that loses its connection keeps its telemetry and sends it all when it comes back. On 3 Dec 2026 one car sent 8 hours of `Aware` (114, from a 3.5 h Armed/Aware cycle) in 8 s, which became 114 alerts in one Telegram chat. Its messages had no duplicates and `isResend` was `false` on all of them: only the age of `createdAt` (vehicle time) tells a backlog apart.
+- `SentryAlertHandlerService` asks `LateSentryBacklog.deferIfLate()` first. An `Aware` whose `createdAt` is more than `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS` (300) old sends no real-time alert: it is stored in `late_sentry_detections` (`LateSentryDetection`, key `vin` + `detected_at`, so a replayed message counts once) through `LateSentryDetectionRepositoryRequirements`, logged `[SENTRY_ALERT_LATE]`. If it cannot be stored, the alert goes out at once (`[SENTRY_LATE_SUMMARY_ERROR]`). A vehicle whose clock runs behind is told apart from a backlog by `SentryAwarePaceTracker` (in memory, per instance): an old `Aware` that arrives as far after the previous one as the vehicle detected them (gap at least half the detected gap, lag changed by at most 30 s) is live, so it alerts at once (`[SENTRY_ALERT_LATE_LIVE]`); a backlog arrives within milliseconds or after a jump in lag. The first `Aware` seen for a vehicle (after a restart, for example) is treated as a backlog. Real-time `Aware` are never grouped (repeated `Aware` may be people around the car), and break-ins never go through this.
+- `LateSentrySummaryScheduler` runs every 15 s on every instance. `LateSentryBacklog.claimDueSummaries()` reads the rows no instance holds, picks in TypeScript (`late-sentry-summary.util.ts`) the vehicles that received no late `Aware` for `SENTRY_LATE_SUMMARY_SETTLE_SECONDS` (60) or have one waiting for `SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS` (600), and claims them: one `UPDATE` gives their rows a `claim_id` and a 5 min `claimed_until`, guarded by "not claimed, or claim expired", so two instances never send the same summary. The repository only uses the TypeORM `find` / `update` API, no raw SQL. Every owner's notice is queued, or none is: the owners and their languages are read first and the queue must have room for all of them (`NotificationQueueService.hasRoomFor`), so a co-owner never gets a summary twice because another one failed. The rows are deleted once the notices have run (a notice failing while it runs is logged, not retried), freed for the next run when the queue has no room, and left to their claim when the owners or their languages cannot be read or the instance crashes, so another run sends them after 5 min. It claims nothing while the notification queue drains for shutdown.
+- `LateSentrySummaryNotifier` queues one notice per owner (`VehicleOwnerRepositoryRequirements`) on `NotificationQueueService`: a regular push (`NotificationsService.sendLateSentrySummaryPush`, default sound, skipped when muted) and Telegram (`TelegramService.sendLateSentrySummary`, retried on 429/5xx), e.g. « 112 événements Sentinelle, détectés entre 04:08 et 12:21 (heure de Paris), nous sont parvenus en retard. ». Times are Paris time (users have no time zone), with the day when it is not today. Logged `[SENTRY_LATE_SUMMARY]`. Each owner also gets one `AlertEvent` per summary (`AlertsService.recordAlreadyNotified`: type `sentry`, status `sent` so the sweep never resends it, `muted` when the owner is muted), so the Alerts tab keeps a trace. A summary is sent at least once: a crash after the notices but before the deletion sends it again.
+
+### Sentry Panic (vehicle alarm)
+- `SentryModeState.Panic` is the alarm going off: Sentry Mode sounds the alarm and flashes the headlights when it detects a threat or strong jerky movement (towing, shaking). `SentryAlertHandlerService` dispatches it at once as a critical alert of type `panic` (`AlertEventType.Panic`, migration `1792000000000`; `SENTRY_PANIC_ALERT` and `SENTRY_PANIC_LATENCY` in the logs) with its own texts ("Alarme déclenchée", `TelegramService.sendPanicAlert`). Otherwise it is handled like a break-in: critical push channel, the vehicle's break-in sound, Telegram `Critical` priority, and the break-in mute rules (the push ignores a mute, Telegram applies it). A Panic that arrives late (more than `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS` old and not at the vehicle's live pace, the same rule as an `Aware`, through `LateSentryBacklog.assessLateness`) goes out at once as a regular `warning` instead (`SENTRY_LATE_PANIC_ALERT`): no critical channel, no Do Not Disturb bypass, not pushed to devices set to critical alerts only. It is dated with the vehicle's `createdAt` (`AlertDispatchConfig.detectedAt`), so its texts say how long ago the alarm went off; other alerts are dated when the API records them, so only a delivery delay shows there. A Panic is never held back for the late summary and triggers no counter-measure. The mobile app labels the history by type (`alerts.event.panic.*`): versions released before this change show the raw key for these alerts.
 
 ### Break-in Detection (notification, then per-vehicle counter-measure trigger)
 - A break-in is a `CenterDisplay = Lock` event: a door handle pulled while no key is detected. Most of them are the owner whose phone key is detected late (10–60 s).
@@ -207,12 +216,13 @@ Devices register through `NotificationsController` (`POST/DELETE /notifications/
 
 ### Database Entity Relationships
 
-There are **11 entities** in `apps/api/src/entities/`, centered on `User`:
+There are **13 entities** in `apps/api/src/entities/`, centered on `User`:
 ```
 User (1) ──< (N) Vehicle, UserConsent, UserSession, PushDeviceToken, AlertEvent
 User (1) ──< (1) TelegramConfig, NotificationPreferences
 FeatureAnnouncement (N) >──< (N) User   (via UserDismissedAnnouncement)
-Waitlist (standalone)
+Waitlist, Supporter (standalone)
+LateSentryDetection (standalone, one row per late Aware until its summary is sent, with the claim of the run sending it)
 ```
 
 Key entities:
@@ -226,6 +236,7 @@ Key entities:
 - `alert-event.entity.ts` - Persisted alert history (type/severity enums)
 - `feature-announcement.entity.ts` / `user-dismissed-announcement.entity.ts` - In-app announcements
 - `waitlist.entity.ts` - Pre-launch waitlist
+- `late-sentry-detection.entity.ts` - Late `Aware` waiting for their per-vehicle summary
 
 ### Frontend Architecture (Next.js App Router)
 - **Server-Side Rendering** for SEO optimization. Two routing zones: public localized SSR pages under `src/app/[locale]/` (landing, faq, legal), and flat client pages for the auth/dashboard flow (`callback`, `consent`, `onboarding`, `dashboard/*`)
@@ -282,6 +293,7 @@ Critical environment variables:
 - **Telegram**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_MODE`, `TELEGRAM_WEBHOOK_BASE`
 - **Kafka**: `KAFKA_BROKERS`, `KAFKA_TOPIC` (code default `TeslaLogger_V`; self-host uses `FleetTelemetry_V`)
 - **Rate Limiting**: See `apps/api/.env.example` for all `THROTTLE_*` variables
+- **Late Sentry summary / Telegram pacing**: `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS`, `SENTRY_LATE_SUMMARY_SETTLE_SECONDS`, `SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS`, `TELEGRAM_CHAT_MIN_INTERVAL_MS`, `TELEGRAM_CHAT_MAX_WAIT_MS` (see Late Sentry Events and Notification Channels)
 
 ### WebApp (.env)
 - API URL is read **at runtime** through `/api/runtime-config`, not inlined at build time

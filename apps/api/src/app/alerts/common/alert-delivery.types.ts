@@ -5,6 +5,7 @@ import { ChannelOutcomeStatus } from './channel-outcome-status.enum';
 export interface AlertDispatchConfig {
   telemetryMessage: TelemetryMessage;
   alertName: string;
+  detectedAt?: Date;
   latencyLabel: string;
   reactionDelayMs?: number;
   severity: AlertEventSeverity;
