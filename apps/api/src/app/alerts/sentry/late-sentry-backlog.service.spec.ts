@@ -142,6 +142,37 @@ describe('The LateSentryBacklog class', () => {
     });
   });
 
+  describe('The assessLateness() method', () => {
+    describe('When the Sentry event was detected less than five minutes ago', () => {
+      it('should not call it late', () => {
+        expect(service.assessLateness(buildAwareMessage('2026-12-03T11:23:59.000Z'))).toStrictEqual({ isLate: false });
+      });
+    });
+
+    describe('When the Sentry event is more than five minutes old and arrives in a backlog', () => {
+      it('should call it late', () => {
+        expect(service.assessLateness(buildAwareMessage('2026-12-03T03:08:15.000Z'))).toStrictEqual({ isLate: true });
+      });
+    });
+
+    describe('When the Sentry event is more than five minutes old but arrives at the vehicle live pace', () => {
+      let logSpy: jest.SpyInstance;
+
+      beforeEach(() => {
+        logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+        paceTracker.observe.mockReturnValue({ isArrivingAtLivePace: true });
+      });
+
+      afterEach(() => {
+        logSpy.mockRestore();
+      });
+
+      it('should not call it late, since the vehicle clock is behind', () => {
+        expect(service.assessLateness(buildAwareMessage('2026-12-03T11:21:25.000Z'))).toStrictEqual({ isLate: false });
+      });
+    });
+  });
+
   describe('The claimDueSummaries() method', () => {
     const quietDetection = { detectedAt: new Date('2026-12-03T03:08:15.000Z'), receivedAt: new Date('2026-12-03T11:26:25.000Z'), vin: fakeVin };
     const activeDetection = { detectedAt: new Date('2026-12-03T10:00:00.000Z'), receivedAt: new Date('2026-12-03T11:27:00.000Z'), vin: 'XP7YGCER6TB844202' };

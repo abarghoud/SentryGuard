@@ -1092,6 +1092,63 @@ describe('The TelegramService class', () => {
     });
   });
 
+  describe('The sendPanicAlert() method', () => {
+    const alarmAlertInfo = { display_name: 'My Tesla', vin: 'XP7YGCEKXSB000003' };
+
+    describe('When the alarm alert is sent', () => {
+      let result: boolean;
+
+      beforeEach(async () => {
+        mockTelegramBotService.sendMessage.mockResolvedValue(true);
+
+        result = await service.sendPanicAlert(fakeUserId, alarmAlertInfo, 'en');
+      });
+
+      it('should tell the user the vehicle alarm went off', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledWith(fakeChatId, expect.stringContaining('TESLA ALARM TRIGGERED'), undefined, expect.any(AbortSignal), false);
+      });
+
+      it('should report the alert as sent', () => {
+        expect(result).toBe(true);
+      });
+    });
+
+    describe('When the user muted notifications', () => {
+      beforeEach(async () => {
+        mockTelegramMuteService.checkIsNotificationMuted.mockResolvedValue(true);
+
+        await service.sendPanicAlert(fakeUserId, alarmAlertInfo, 'en');
+      });
+
+      it('should not send anything, like a break-in alert', () => {
+        expect(mockTelegramBotService.sendMessage).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When the chat is busy with three earlier alerts', () => {
+      let alarmAlert: Promise<boolean>;
+
+      beforeEach(async () => {
+        jest.useFakeTimers();
+        mockTelegramBotService.sendMessage.mockResolvedValue(true);
+        void service.sendSentryAlert(fakeUserId, alarmAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, alarmAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, alarmAlertInfo, 'en', undefined, false);
+        alarmAlert = service.sendPanicAlert(fakeUserId, alarmAlertInfo, 'en', undefined, false);
+        void alarmAlert.catch(() => undefined);
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it('should wait for its turn like a break-in alert', async () => {
+        await expect(alarmAlert).resolves.toBe(true);
+      });
+    });
+  });
+
   describe('The sendBreakInAlert() method', () => {
     const alertInfo = { vin: 'TEST123456' };
 

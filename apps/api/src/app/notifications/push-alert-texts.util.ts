@@ -17,6 +17,7 @@ interface AlertPushTextKeys {
 
 const alertPushTextKeysByType: Record<AlertEventType, AlertPushTextKeys> = {
   [AlertEventType.BreakIn]: { bodyKey: 'A break-in attempt was detected.', titleKey: 'Intrusion alert' },
+  [AlertEventType.Panic]: { bodyKey: 'The vehicle alarm went off.', titleKey: 'Alarm triggered' },
   [AlertEventType.Sentry]: { bodyKey: 'A Sentry event was detected.', titleKey: 'Sentry alert' },
 };
 

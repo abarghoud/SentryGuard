@@ -785,6 +785,23 @@ describe('The VehicleAlertNotifierService class', () => {
       });
     });
 
+    describe('When the alert carries the time the vehicle detected it', () => {
+      const vehicleDetectedAt = new Date('2026-12-03T03:10:00.000Z');
+
+      beforeEach(async () => {
+        mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla' } as Vehicle]);
+        mockUserLanguageService.getUserLanguage.mockResolvedValue('en');
+        mockAlertNotificationStateService.leaseNotification.mockResolvedValue({ isLeased: true });
+
+        await service.dispatch({ ...config, detectedAt: vehicleDetectedAt });
+        await executeEnqueuedTasks();
+      });
+
+      it('should date the push alert with the vehicle detection time', () => {
+        expect(mockNotificationsService.sendPushAlert.mock.calls[0][0].detectedAt).toStrictEqual(vehicleDetectedAt);
+      });
+    });
+
     describe('When the alert was intentionally delayed by the reaction delay', () => {
       let loggerLogSpy: jest.SpyInstance;
 

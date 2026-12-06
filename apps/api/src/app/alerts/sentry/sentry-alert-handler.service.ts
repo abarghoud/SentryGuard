@@ -16,7 +16,9 @@ export class SentryAlertHandlerService implements TelemetryEventHandler {
   public async handle(telemetryMessage: TelemetryMessage): Promise<void> {
     const sentryModeState = telemetryMessage.getSentryModeState();
 
-    if (sentryModeState === SentryModeState.Aware) {
+    if (sentryModeState === SentryModeState.Panic) {
+      await this.dispatchPanicAlert(telemetryMessage);
+    } else if (sentryModeState === SentryModeState.Aware) {
       await this.handleAware(telemetryMessage);
     }
   }
@@ -37,5 +39,15 @@ export class SentryAlertHandlerService implements TelemetryEventHandler {
       severity: AlertEventSeverity.Warning,
       type: AlertEventType.Sentry,
     });
+  }
+
+  private async dispatchPanicAlert(telemetryMessage: TelemetryMessage): Promise<void> {
+    const panicAlert = { latencyLabel: 'SENTRY_PANIC_LATENCY', telemetryMessage, type: AlertEventType.Panic };
+
+    await this.alertNotifier.dispatch(
+      this.lateSentryBacklog.assessLateness(telemetryMessage).isLate
+        ? { ...panicAlert, alertName: 'SENTRY_LATE_PANIC_ALERT', detectedAt: new Date(telemetryMessage.createdAt), severity: AlertEventSeverity.Warning }
+        : { ...panicAlert, alertName: 'SENTRY_PANIC_ALERT', severity: AlertEventSeverity.Critical }
+    );
   }
 }

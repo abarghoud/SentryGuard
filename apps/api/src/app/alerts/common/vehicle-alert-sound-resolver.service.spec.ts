@@ -36,6 +36,12 @@ describe('The VehicleAlertSoundResolverService class', () => {
         );
       });
 
+      it('should return the break-in sound for an alarm alert', async () => {
+        await expect(service.resolve(fakeUserId, fakeVin, AlertEventType.Panic)).resolves.toBe(
+          AlertSound.KlaxonAlarm
+        );
+      });
+
       it('should look the vehicle up for the alerted user', async () => {
         await service.resolve(fakeUserId, fakeVin, AlertEventType.Sentry);
 

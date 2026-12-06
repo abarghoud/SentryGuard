@@ -13,6 +13,7 @@ import {
   formatBreakInAlertMessage,
   formatCounterMeasureMessage,
   formatLateSentrySummaryMessage,
+  formatPanicAlertMessage,
   formatSentryAlertMessage,
 } from './telegram-alert-message.util';
 
@@ -58,6 +59,17 @@ export class TelegramService {
   ): Promise<boolean> {
     const message = formatBreakInAlertMessage(alertInfo, userLanguage);
     return await this.sendAlert({ keyboard, kind: telegramMessageKinds.breakInAlert, message, shouldScheduleRetry, userId, userLanguage, vin: alertInfo.vin });
+  }
+
+  public async sendPanicAlert(
+    userId: string,
+    alertInfo: TelegramAlertInfo,
+    userLanguage: 'en' | 'fr',
+    keyboard?: TelegramKeyboard,
+    shouldScheduleRetry = true,
+  ): Promise<boolean> {
+    const message = formatPanicAlertMessage(alertInfo, userLanguage);
+    return await this.sendAlert({ keyboard, kind: telegramMessageKinds.panicAlert, message, shouldScheduleRetry, userId, userLanguage, vin: alertInfo.vin });
   }
 
   public async sendCounterMeasureNotice(

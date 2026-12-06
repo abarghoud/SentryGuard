@@ -30,6 +30,10 @@ export class LateSentryBacklog {
     return this.assessDetection(detection).isLate ? await this.defer(detection) : { isDeferred: false };
   }
 
+  public assessLateness(telemetryMessage: TelemetryMessage): { isLate: boolean } {
+    return this.assessDetection(this.toDetection(telemetryMessage));
+  }
+
   public async claimDueSummaries(): Promise<LateSentrySummary[]> {
     const now = new Date();
     const settledBefore = new Date(now.getTime() - SENTRY_LATE_SUMMARY_SETTLE_MS);

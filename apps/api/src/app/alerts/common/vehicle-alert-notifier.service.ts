@@ -136,7 +136,7 @@ export class VehicleAlertNotifierService {
     alertInfo: { vin: string; display_name?: string },
     config: AlertDispatchConfig
   ): Promise<RecordedAlert[]> {
-    const detectedAt = new Date();
+    const detectedAt = config.detectedAt ?? new Date();
 
     return Promise.all(
       userIds.map(async (userId) => {

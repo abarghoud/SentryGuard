@@ -205,6 +205,20 @@ describe('The NotificationsService class', () => {
       });
     });
 
+    describe('When a French user receives an alarm alert', () => {
+      beforeEach(async () => {
+        await service.sendPushAlert({ alertSound: AlertSound.SentrySiren, severity: AlertEventSeverity.Critical, type: AlertEventType.Panic, userId: fakeUserId, userLanguage: 'fr', vehicleName: 'Ma Tesla' });
+      });
+
+      it('should say the alarm went off in the title', () => {
+        expect(lastPushPayload().title).toBe('Alarme déclenchée - Ma Tesla');
+      });
+
+      it('should say the vehicle alarm went off in the body', () => {
+        expect(lastPushPayload().body).toBe('L’alarme du véhicule s’est déclenchée.');
+      });
+    });
+
     describe('When an English user receives a break-in alert', () => {
       beforeEach(async () => {
         await service.sendPushAlert({ alertSound: AlertSound.SentrySiren, severity: AlertEventSeverity.Critical, type: AlertEventType.BreakIn, userId: fakeUserId, userLanguage: 'en' });

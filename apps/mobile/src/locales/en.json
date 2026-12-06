@@ -11,6 +11,8 @@
   "alerts.error": "Unable to load alerts.",
   "alerts.event.break_in.message": "A break-in attempt was detected.",
   "alerts.event.break_in.title": "Intrusion alert",
+  "alerts.event.panic.message": "The vehicle alarm went off.",
+  "alerts.event.panic.title": "Alarm triggered",
   "alerts.event.sentry.message": "A Sentry event was detected.",
   "alerts.event.sentry.title": "Sentry alert",
   "alerts.filter.all": "All",

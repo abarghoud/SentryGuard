@@ -89,5 +89,10 @@
   "lateSentrySummary_other": "{{count}} Sentry events, detected between {{from}} and {{to}} (Paris time), reached us late.",
   "SENTRY EVENTS RECEIVED LATE": "SENTRY EVENTS RECEIVED LATE",
   "Sentry events received late": "Sentry events received late",
-  "Sentry events received late_withVehicle": "Sentry events received late - {{vehicleName}}"
+  "Sentry events received late_withVehicle": "Sentry events received late - {{vehicleName}}",
+  "TESLA ALARM TRIGGERED": "TESLA ALARM TRIGGERED",
+  "The vehicle alarm went off. Check your vehicle immediately!": "The vehicle alarm went off. Check your vehicle immediately!",
+  "Alarm triggered": "Alarm triggered",
+  "Alarm triggered_withVehicle": "Alarm triggered - {{vehicleName}}",
+  "The vehicle alarm went off.": "The vehicle alarm went off."
 }

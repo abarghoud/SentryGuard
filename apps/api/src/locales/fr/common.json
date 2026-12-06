@@ -89,5 +89,10 @@
   "lateSentrySummary_other": "{{count}} événements Sentinelle, détectés entre {{from}} et {{to}} (heure de Paris), nous sont parvenus en retard.",
   "SENTRY EVENTS RECEIVED LATE": "ÉVÉNEMENTS SENTINELLE REÇUS EN RETARD",
   "Sentry events received late": "Événements Sentinelle reçus en retard",
-  "Sentry events received late_withVehicle": "Événements Sentinelle reçus en retard - {{vehicleName}}"
+  "Sentry events received late_withVehicle": "Événements Sentinelle reçus en retard - {{vehicleName}}",
+  "TESLA ALARM TRIGGERED": "ALARME TESLA DÉCLENCHÉE",
+  "The vehicle alarm went off. Check your vehicle immediately!": "L’alarme de votre véhicule s’est déclenchée. Vérifiez votre véhicule immédiatement !",
+  "Alarm triggered": "Alarme déclenchée",
+  "Alarm triggered_withVehicle": "Alarme déclenchée - {{vehicleName}}",
+  "The vehicle alarm went off.": "L’alarme du véhicule s’est déclenchée."
 }

@@ -5,6 +5,7 @@ export enum AlertEventSeverity {
 
 export enum AlertEventType {
   BreakIn = 'break_in',
+  Panic = 'panic',
   Sentry = 'sentry',
 }
 

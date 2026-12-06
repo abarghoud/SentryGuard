@@ -31,6 +31,18 @@ export function formatBreakInAlertMessage({ detectedAt, display_name, vin }: Tel
   return appendLateDeliveryNotice(message, detectedAt, lng);
 }
 
+export function formatPanicAlertMessage({ detectedAt, display_name, vin }: TelegramAlertInfo, lng: 'en' | 'fr'): string {
+  const message = `
+🚨 <b>${i18n.t('TESLA ALARM TRIGGERED', { lng })}</b> 🚨
+
+🚗 <b>${i18n.t('Vehicle', { lng })}:</b> ${resolveVehicleLabel(display_name, vin)}
+
+<i>${i18n.t('The vehicle alarm went off. Check your vehicle immediately!', { lng })}</i>
+  `.trim();
+
+  return appendLateDeliveryNotice(message, detectedAt, lng);
+}
+
 export function formatCounterMeasureMessage(
   { display_name, vin }: { vin: string, display_name?: string },
   lng: 'en' | 'fr',
