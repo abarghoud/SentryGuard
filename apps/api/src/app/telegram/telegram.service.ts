@@ -111,10 +111,10 @@ export class TelegramService {
     }
   }
 
-  private buildAlertSend({ keyboard, message }: TelegramAlertRequest, chatId: string): (attempt: TelegramSendAttempt) => Promise<boolean> {
+  private buildAlertSend({ keyboard, kind, message }: TelegramAlertRequest, chatId: string): (attempt: TelegramSendAttempt) => Promise<boolean> {
     const options = keyboard ? { keyboard } : undefined;
 
-    return (attempt) => this.telegramMessageSender.send(chatId, message, options, attempt);
+    return (attempt) => this.telegramMessageSender.send(chatId, message, options, attempt, kind.priority);
   }
 
   private async sendNotice(userId: string, message: string, kind: TelegramMessageKind): Promise<TelegramDeliveryResult> {
@@ -128,7 +128,7 @@ export class TelegramService {
   }
 
   private async deliverNotice(userId: string, chatId: string, message: string, kind: TelegramMessageKind): Promise<boolean> {
-    const send = (attempt: TelegramSendAttempt): Promise<boolean> => this.telegramMessageSender.send(chatId, message, undefined, attempt);
+    const send = (attempt: TelegramSendAttempt): Promise<boolean> => this.telegramMessageSender.send(chatId, message, undefined, attempt, kind.priority);
 
     try {
       return await send(TelegramSendAttempt.Request);

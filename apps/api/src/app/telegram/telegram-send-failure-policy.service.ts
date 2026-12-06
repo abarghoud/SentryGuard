@@ -5,6 +5,7 @@ import { CaughtError } from '../../common/utils/caught-error';
 import { RetryManager } from '../shared/retry-manager.service';
 import type { ITelegramFailureHandler } from './interfaces/telegram-failure-handler.interface';
 import { telegramFailureHandler } from './interfaces/telegram-failure-handler.interface';
+import { TelegramChatThrottledError } from './telegram-chat-throttled.error';
 import { telegramRetryManager } from './telegram-retry-manager.token';
 import { TelegramSendFailureContext } from './telegram.types';
 
@@ -49,7 +50,7 @@ export class TelegramSendFailurePolicy implements OnModuleDestroy {
       return RETRYABLE_TELEGRAM_STATUS_CODES.includes(error.code);
     }
 
-    return error instanceof Error && RETRYABLE_NETWORK_ERROR_CODES.some((code) => error.message.includes(code));
+    return error instanceof TelegramChatThrottledError || (error instanceof Error && RETRYABLE_NETWORK_ERROR_CODES.some((code) => error.message.includes(code)));
   }
 
   private scheduleRetry(error: Error, { kind, retrySend, userId }: TelegramSendFailureContext): void {
@@ -58,6 +59,6 @@ export class TelegramSendFailurePolicy implements OnModuleDestroy {
   }
 
   private logSendFailure(error: unknown, { kind, userId }: TelegramSendFailureContext): void {
-    this.logger.error(`❌ Failed to send ${kind.messageType} to user: ${userId}: ${new CaughtError(error).describe()}`);
+    this.logger[error instanceof TelegramChatThrottledError ? 'warn' : 'error'](`❌ Failed to send ${kind.messageType} to user: ${userId}: ${new CaughtError(error).describe()}`);
   }
 }

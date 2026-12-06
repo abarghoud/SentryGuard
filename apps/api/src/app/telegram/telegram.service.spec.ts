@@ -4,6 +4,8 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { TelegramError } from 'telegraf';
 import { TelegramService } from './telegram.service';
 import { TelegramMessageSender } from './telegram-message-sender.service';
+import { TelegramChatThrottle } from './telegram-chat-throttle.service';
+import { TelegramChatThrottledError } from './telegram-chat-throttled.error';
 import { TelegramSendFailurePolicy } from './telegram-send-failure-policy.service';
 import { TelegramDeliveryResult } from './telegram.types';
 import { TelegramBotService } from './telegram-bot.service';
@@ -65,6 +67,7 @@ describe('The TelegramService class', () => {
       providers: [
         TelegramService,
         TelegramMessageSender,
+        TelegramChatThrottle,
         TelegramSendFailurePolicy,
         { provide: TelegramBotService, useValue: mockTelegramBotService },
         { provide: TelegramMuteService, useValue: mockTelegramMuteService },
@@ -579,6 +582,18 @@ describe('The TelegramService class', () => {
     });
 
     describe('When Telegram rate-limits the request with a short retry_after', () => {
+      it('should retry on the shared connection, since a fresh one does not lift a rate limit', async () => {
+        mockTelegramBotService.sendMessage
+          .mockRejectedValueOnce(new TelegramError({ error_code: 429, description: 'Too Many Requests: retry after 2', parameters: { retry_after: 2 } }))
+          .mockResolvedValueOnce(true);
+
+        const pending = service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false);
+        await jest.advanceTimersByTimeAsync(2000);
+        await pending;
+
+        expect(mockTelegramBotService.sendMessage.mock.calls[1][4]).toBe(false);
+      });
+
       it('should wait for retry_after before retrying', async () => {
         mockTelegramBotService.sendMessage
           .mockRejectedValueOnce(new TelegramError({ error_code: 429, description: 'Too Many Requests: retry after 2', parameters: { retry_after: 2 } }))
@@ -591,6 +606,19 @@ describe('The TelegramService class', () => {
         await jest.advanceTimersByTimeAsync(1);
         await expect(pending).resolves.toBe(true);
         expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    describe('When Telegram asks to wait longer than the pacing wait but within the send budget', () => {
+      it('should wait out retry_after and retry', async () => {
+        mockTelegramBotService.sendMessage
+          .mockRejectedValueOnce(new TelegramError({ error_code: 429, description: 'Too Many Requests: retry after 5', parameters: { retry_after: 5 } }))
+          .mockResolvedValueOnce(true);
+
+        const pending = service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false);
+        await jest.advanceTimersByTimeAsync(5000);
+
+        await expect(pending).resolves.toBe(true);
       });
     });
 
@@ -665,6 +693,190 @@ describe('The TelegramService class', () => {
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('code=ETIMEDOUT'));
         expect(errorSpy.mock.calls.flat().join(' ')).not.toContain('FAKE');
         errorSpy.mockRestore();
+      });
+    });
+  });
+
+  describe('The per-chat pacing of Telegram sends', () => {
+    const otherUserId = 'user-456';
+    const otherChatId = 'chat-456';
+    const pacedAlertInfo = { vin: 'VIN_PACING_TEST' };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      mockTelegramBotService.sendMessage.mockResolvedValue(true);
+      mockTelegramContextService.getChatIdFromUserId.mockImplementation(async (userId: string) => (userId === otherUserId ? otherChatId : fakeChatId));
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      mockTelegramContextService.getChatIdFromUserId.mockReset();
+      mockTelegramContextService.getChatIdFromUserId.mockResolvedValue(fakeChatId);
+    });
+
+    describe('When two alerts go to the same chat back to back', () => {
+      beforeEach(async () => {
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      it('should hold the second one back', async () => {
+        await jest.advanceTimersByTimeAsync(999);
+
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(1);
+      });
+
+      it('should send the second one a second after the first', async () => {
+        await jest.advanceTimersByTimeAsync(1000);
+
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    describe('When an alert for another chat comes right behind', () => {
+      beforeEach(async () => {
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(otherUserId, pacedAlertInfo, 'en', undefined, false);
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      it('should send it without waiting', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledWith(otherChatId, expect.any(String), undefined, expect.any(AbortSignal), false);
+      });
+    });
+
+    describe('When more alerts go to the same chat than it can take within two seconds', () => {
+      let lastAlert: Promise<boolean>;
+
+      beforeEach(async () => {
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        lastAlert = service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void lastAlert.catch(() => undefined);
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+
+      it('should not send the extra alert to Telegram', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(3);
+      });
+
+      it('should fail the extra alert so the notification sweep sends it later', async () => {
+        await expect(lastAlert).rejects.toBeInstanceOf(TelegramChatThrottledError);
+      });
+    });
+
+    describe('When a break-in alert finds the chat busy with three earlier alerts', () => {
+      let breakInAlert: Promise<boolean>;
+
+      beforeEach(async () => {
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        breakInAlert = service.sendBreakInAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void breakInAlert.catch(() => undefined);
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+
+      it('should wait for its turn instead of being left to the notification sweep', async () => {
+        await expect(breakInAlert).resolves.toBe(true);
+      });
+
+      it('should send it right after the earlier alerts', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(4);
+      });
+    });
+
+    describe('When an extra alert is refused because the chat is busy', () => {
+      let errorSpy: jest.SpyInstance;
+      let warnSpy: jest.SpyInstance;
+
+      beforeEach(async () => {
+        errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+        warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false).catch(() => undefined);
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+
+      afterEach(() => {
+        errorSpy.mockRestore();
+        warnSpy.mockRestore();
+      });
+
+      it('should not log the refusal as an error', () => {
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('TelegramChatThrottledError'));
+      });
+
+      it('should log the refusal as a warning', () => {
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('TelegramChatThrottledError'));
+      });
+    });
+
+    describe('When Telegram asked to leave the chat alone for 30 seconds', () => {
+      let nextAlert: Promise<boolean>;
+
+      beforeEach(async () => {
+        mockTelegramBotService.sendMessage.mockRejectedValueOnce(
+          new TelegramError({ error_code: 429, description: 'Too Many Requests: retry after 30', parameters: { retry_after: 30 } })
+        );
+        await Promise.allSettled([service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false)]);
+
+        nextAlert = service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void nextAlert.catch(() => undefined);
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      it('should not send the next alert to Telegram', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(1);
+      });
+
+      it('should fail the next alert so the notification sweep sends it later', async () => {
+        await expect(nextAlert).rejects.toBeInstanceOf(TelegramChatThrottledError);
+      });
+    });
+
+    describe('When Telegram rate-limits an alert while the next one waits for its turn', () => {
+      let nextAlert: Promise<boolean>;
+
+      beforeEach(async () => {
+        mockTelegramBotService.sendMessage.mockRejectedValueOnce(
+          new TelegramError({ error_code: 429, description: 'Too Many Requests: retry after 5', parameters: { retry_after: 5 } })
+        );
+        void service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false).catch(() => undefined);
+        nextAlert = service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        void nextAlert.catch(() => undefined);
+        await jest.advanceTimersByTimeAsync(4_999);
+      });
+
+      it('should not send anything to the chat during the hold', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(1);
+      });
+
+      it('should leave the waiting alert to the notification sweep', async () => {
+        await expect(nextAlert).rejects.toBeInstanceOf(TelegramChatThrottledError);
+      });
+    });
+
+    describe('When a counter-measure notice finds the chat busy', () => {
+      beforeEach(async () => {
+        mockTelegramBotService.sendMessage.mockRejectedValueOnce(
+          new TelegramError({ error_code: 429, description: 'Too Many Requests: retry after 30', parameters: { retry_after: 30 } })
+        );
+        await Promise.allSettled([service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false)]);
+
+        await service.sendCounterMeasureNotice(fakeUserId, { vin: 'VIN_PACING_TEST' }, 'en', [CounterMeasure.Honk]);
+      });
+
+      it('should schedule a retry of the notice', () => {
+        expect(mockRetryManager.addToRetry).toHaveBeenCalledWith(
+          expect.any(Function),
+          expect.any(TelegramChatThrottledError),
+          expect.stringContaining(`telegram-counter-measure-${fakeUserId}`)
+        );
       });
     });
   });

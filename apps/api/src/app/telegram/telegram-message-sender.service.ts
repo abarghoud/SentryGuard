@@ -1,13 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { TelegramError } from 'telegraf';
 
+import { TELEGRAM_CHAT_MAX_WAIT_MS } from '../../config/telegram-chat-throttle.config';
 import { TELEGRAM_REQUEST_TIMEOUT_MS } from '../../config/telegram-request-timeout.config';
 import { CaughtError } from '../../common/utils/caught-error';
 import { OperationTimeoutError } from '../../common/utils/operation-timeout.error';
 import { withTimeout } from '../../common/utils/with-timeout.util';
 import { TelegramBotService } from './telegram-bot.service';
+import { TelegramChatThrottle } from './telegram-chat-throttle.service';
+import { TelegramChatThrottledError } from './telegram-chat-throttled.error';
+import { TelegramMessagePriority } from './telegram-message-priority.enum';
 import { TelegramSendAttempt } from './telegram-send-attempt.enum';
-import { TelegramMessageOptions } from './telegram.types';
+import { TelegramChatTurn, TelegramMessageOptions } from './telegram.types';
 
 const SEND_BUDGET_MS = 11_000;
 const IMMEDIATE_RETRY_DELAYS_MS = [300, 1_000];
@@ -15,16 +19,19 @@ const MIN_ATTEMPT_BUDGET_MS = 1_000;
 const STALLED_CONNECTION_ERROR_CODES = new Set(['ECONNRESET', 'EPIPE', 'ETIMEDOUT']);
 const RATE_LIMIT_STATUS_CODE = 429;
 const SERVER_ERROR_STATUS_CODE = 500;
+const MILLISECONDS_PER_SECOND = 1_000;
 
 interface TelegramSendRequest {
   attempt: TelegramSendAttempt;
   chatId: string;
   message: string;
   options?: TelegramMessageOptions;
+  priority: TelegramMessagePriority;
 }
 
 interface TelegramSendState {
   deadline: number;
+  hasRetriedRateLimit: boolean;
   hasRetriedStalledConnection: boolean;
   retryIndex: number;
 }
@@ -38,31 +45,83 @@ interface ImmediateRetryDecision {
 export class TelegramMessageSender {
   private readonly logger = new Logger(TelegramMessageSender.name);
 
-  constructor(private readonly telegramBotService: TelegramBotService) {}
+  constructor(
+    private readonly telegramBotService: TelegramBotService,
+    private readonly telegramChatThrottle: TelegramChatThrottle
+  ) {}
 
   public async send(
     chatId: string,
     message: string,
     options?: TelegramMessageOptions,
-    attempt = TelegramSendAttempt.Request
+    attempt = TelegramSendAttempt.Request,
+    priority = TelegramMessagePriority.Regular
   ): Promise<boolean> {
-    return this.sendWithImmediateRetries(
-      { attempt, chatId, message, options },
-      { deadline: Date.now() + SEND_BUDGET_MS, hasRetriedStalledConnection: false, retryIndex: 0 }
-    );
+    const request = { attempt, chatId, message, options, priority };
+    const state = { deadline: Date.now() + SEND_BUDGET_MS, hasRetriedRateLimit: false, hasRetriedStalledConnection: false, retryIndex: 0 };
+
+    await this.takeChatTurn(request, state.deadline);
+    return this.sendWithImmediateRetries(request, state);
+  }
+
+  private async takeChatTurn(request: TelegramSendRequest, deadline: number): Promise<void> {
+    const turn = await this.telegramChatThrottle.waitForTurn(request.chatId, this.resolveMaxTurnWaitMs(request.priority, deadline));
+
+    if (!turn.isGranted) {
+      this.logger.warn(`[TELEGRAM_CHAT_THROTTLED] chat_id ${request.chatId} cannot take another message for ${turn.waitMs}ms, leaving this one to a later retry`);
+      throw new TelegramChatThrottledError(request.chatId, turn.waitMs);
+    }
+  }
+
+  private resolveMaxTurnWaitMs(priority: TelegramMessagePriority, deadline: number): number {
+    const remainingBudgetMs = this.measureRemainingBudgetMs(deadline);
+    return priority === TelegramMessagePriority.Critical ? remainingBudgetMs : Math.min(TELEGRAM_CHAT_MAX_WAIT_MS, remainingBudgetMs);
+  }
+
+  private measureRemainingBudgetMs(deadline: number): number {
+    return deadline - Date.now() - MIN_ATTEMPT_BUDGET_MS;
   }
 
   private async sendWithImmediateRetries(request: TelegramSendRequest, state: TelegramSendState): Promise<boolean> {
     try {
       return await this.attemptSend(request, state);
     } catch (error) {
-      const decision = this.resolveImmediateRetry(error, state);
-      if (decision === null) {
-        throw error;
-      }
-      await this.waitForImmediateRetry(request.chatId, state.retryIndex, decision, error);
-      return this.sendWithImmediateRetries(request, this.toNextSendState(state, decision));
+      return this.isRateLimited(error)
+        ? this.retryAfterRateLimit(request, state, error)
+        : this.retryImmediately(request, state, error);
     }
+  }
+
+  private async retryImmediately(request: TelegramSendRequest, state: TelegramSendState, error: unknown): Promise<boolean> {
+    const decision = this.resolveImmediateRetry(error, state);
+    if (decision === null) {
+      throw error;
+    }
+
+    await this.waitForImmediateRetry(request.chatId, state.retryIndex, decision, error);
+    return this.sendWithImmediateRetries(request, this.toNextSendState(state, decision));
+  }
+
+  private async retryAfterRateLimit(request: TelegramSendRequest, state: TelegramSendState, error: TelegramError): Promise<boolean> {
+    const retryAfterMs = this.readRetryAfterMs(error);
+    if (retryAfterMs !== null) {
+      this.holdRateLimitedChat(request.chatId, retryAfterMs);
+    }
+
+    if (retryAfterMs === null || state.hasRetriedRateLimit || !(await this.waitOutRateLimit(request.chatId, state.deadline)).isGranted) {
+      throw error;
+    }
+
+    return this.sendWithImmediateRetries(request, { ...state, hasRetriedRateLimit: true });
+  }
+
+  private async waitOutRateLimit(chatId: string, deadline: number): Promise<TelegramChatTurn> {
+    return this.telegramChatThrottle.waitForTurn(chatId, this.measureRemainingBudgetMs(deadline));
+  }
+
+  private holdRateLimitedChat(chatId: string, retryAfterMs: number): void {
+    this.telegramChatThrottle.holdChat(chatId, retryAfterMs);
+    this.logger.warn(`[TELEGRAM_RATE_LIMITED] Telegram asked to leave chat_id ${chatId} alone for ${retryAfterMs}ms`);
   }
 
   private attemptSend(request: TelegramSendRequest, state: TelegramSendState): Promise<boolean> {
@@ -79,6 +138,7 @@ export class TelegramMessageSender {
   private toNextSendState(state: TelegramSendState, decision: ImmediateRetryDecision): TelegramSendState {
     return {
       deadline: state.deadline,
+      hasRetriedRateLimit: state.hasRetriedRateLimit,
       hasRetriedStalledConnection: state.hasRetriedStalledConnection || decision.isStalledConnection,
       retryIndex: state.retryIndex + 1,
     };
@@ -129,18 +189,18 @@ export class TelegramMessageSender {
 
   private resolveRetryDelayForError(error: unknown, backoffMs: number): number | null {
     if (error instanceof TelegramError) {
-      return this.resolveTelegramErrorRetryDelay(error, backoffMs);
+      return error.code >= SERVER_ERROR_STATUS_CODE ? backoffMs : null;
     }
 
     return new CaughtError(error).isTransientNetwork() ? backoffMs : null;
   }
 
-  private resolveTelegramErrorRetryDelay(error: TelegramError, backoffMs: number): number | null {
-    if (error.code === RATE_LIMIT_STATUS_CODE) {
-      const retryAfterSeconds = error.parameters?.retry_after;
-      return typeof retryAfterSeconds === 'number' ? retryAfterSeconds * 1000 : null;
-    }
+  private isRateLimited(error: unknown): error is TelegramError {
+    return error instanceof TelegramError && error.code === RATE_LIMIT_STATUS_CODE;
+  }
 
-    return error.code >= SERVER_ERROR_STATUS_CODE ? backoffMs : null;
+  private readRetryAfterMs(error: TelegramError): number | null {
+    const retryAfterSeconds = error.parameters?.retry_after;
+    return typeof retryAfterSeconds === 'number' ? retryAfterSeconds * MILLISECONDS_PER_SECOND : null;
   }
 }

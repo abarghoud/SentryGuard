@@ -51,13 +51,19 @@ export class UserAlertNotificationService {
     try {
       await this.executeUserNotification(payload);
     } catch (error) {
-      const isChannelFailure = error instanceof AlertChannelDeliveryError;
-      if (!isChannelFailure) {
-        this.logUnexpectedNotificationError(payload, error);
+      await this.recordFailure(payload, error);
+      if (!(error instanceof AlertChannelDeliveryError && error.isDeferral)) {
+        throw error;
       }
-      await this.handleNotificationFailure(payload, isChannelFailure ? error.deliveredChannels : []);
-      throw error;
     }
+  }
+
+  private async recordFailure(payload: AlertNotifierPayload, error: unknown): Promise<void> {
+    const isChannelFailure = error instanceof AlertChannelDeliveryError;
+    if (!isChannelFailure) {
+      this.logUnexpectedNotificationError(payload, error);
+    }
+    await this.handleNotificationFailure(payload, isChannelFailure ? error.deliveredChannels : []);
   }
 
   private async isTakenOverByRetry(payload: AlertNotifierPayload): Promise<boolean> {
@@ -101,13 +107,19 @@ export class UserAlertNotificationService {
 
   private throwDeliveryFailure(payload: AlertNotifierPayload, report: AlertDeliveryReport): never {
     const failedChannels = report.failedChannels.join(',');
-    const failureTag = report.hasDelivered ? 'ALERT_CHANNEL_FAILED' : 'ALERT_DELIVERY_FAILED';
+    const line = `[${this.resolveFailureTag(report)}][${payload.correlationId}] user=${payload.userId} alert=${payload.alertEventId} ` +
+      `failed=${failedChannels} channels=${report.describeChannels()}`;
 
-    this.logger.error(
-      `[${failureTag}][${payload.correlationId}] user=${payload.userId} alert=${payload.alertEventId} ` +
-      `failed=${failedChannels} channels=${report.describeChannels()}`
-    );
-    throw new AlertChannelDeliveryError(`Alert delivery failed on ${failedChannels}`, report.newlyDelivered);
+    this.logger[report.isDeferredOnly ? 'warn' : 'error'](line);
+    throw new AlertChannelDeliveryError(`Alert delivery failed on ${failedChannels}`, report.newlyDelivered, report.isDeferredOnly);
+  }
+
+  private resolveFailureTag(report: AlertDeliveryReport): string {
+    if (report.isDeferredOnly) {
+      return 'ALERT_CHANNEL_DEFERRED';
+    }
+
+    return report.hasDelivered ? 'ALERT_CHANNEL_FAILED' : 'ALERT_DELIVERY_FAILED';
   }
 
   private async completeDelivery(payload: AlertNotifierPayload, report: AlertDeliveryReport): Promise<void> {

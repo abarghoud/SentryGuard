@@ -747,6 +747,8 @@ You can use the official SentryGuard mobile app from the [App Store or Google Pl
 | `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS`   | `300`                                         | Older `Aware` events are summarised instead of alerted one by one |
 | `SENTRY_LATE_SUMMARY_SETTLE_SECONDS`   | `60`                                          | Quiet time before a vehicle's late `Aware` events are summarised |
 | `SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS` | `600`                                         | Longest a late `Aware` waits for its summary     |
+| `TELEGRAM_CHAT_MIN_INTERVAL_MS`        | `1000`                                        | Minimum gap between two messages to one Telegram chat |
+| `TELEGRAM_CHAT_MAX_WAIT_MS`            | `2000`                                        | Longest a message waits for its chat before the retry takes over |
 
 ---
 

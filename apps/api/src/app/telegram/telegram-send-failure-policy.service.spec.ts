@@ -4,6 +4,7 @@ import { TelegramError } from 'telegraf';
 
 import { RetryManager } from '../shared/retry-manager.service';
 import type { ITelegramFailureHandler } from './interfaces/telegram-failure-handler.interface';
+import { TelegramChatThrottledError } from './telegram-chat-throttled.error';
 import { telegramMessageKinds } from './telegram-message-kind.config';
 import { TelegramSendFailurePolicy } from './telegram-send-failure-policy.service';
 import { TelegramSendFailureContext } from './telegram.types';
@@ -84,6 +85,14 @@ describe('The TelegramSendFailurePolicy class', () => {
       });
     });
 
+    describe('When the chat is throttled and a retry may be scheduled', () => {
+      it('should schedule a retry', async () => {
+        await policy.handle(new TelegramChatThrottledError('chat-1', 3000), buildContext(true));
+
+        expect(retryManager.addToRetry).toHaveBeenCalledTimes(1);
+      });
+    });
+
     describe('When Telegram rate-limits the send but the caller keeps the retry', () => {
       const rateLimitError = new TelegramError({ error_code: 429, description: 'Too Many Requests' });
       let act: () => Promise<void>;
@@ -100,6 +109,20 @@ describe('The TelegramSendFailurePolicy class', () => {
         await Promise.allSettled([act()]);
 
         expect(retryManager.addToRetry).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When the chat is throttled but the caller keeps the retry', () => {
+      beforeEach(async () => {
+        await Promise.allSettled([policy.handle(new TelegramChatThrottledError('chat-1', 3000), buildContext(false))]);
+      });
+
+      it('should log the deferral as a warning', () => {
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to send sentry alert to user: user-123'));
+      });
+
+      it('should not log it as an error', () => {
+        expect(errorSpy).not.toHaveBeenCalled();
       });
     });
 

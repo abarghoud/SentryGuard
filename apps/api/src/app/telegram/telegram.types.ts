@@ -1,3 +1,5 @@
+import { TelegramMessagePriority } from './telegram-message-priority.enum';
+
 export const CURRENT_BOT_UI_VERSION = 1;
 
 export interface TelegramAlertInfo {
@@ -18,6 +20,11 @@ export interface TelegramMessageOptions {
   parse_mode?: 'HTML' | 'Markdown' | 'MarkdownV2';
 }
 
+export interface TelegramChatTurn {
+  isGranted: boolean;
+  waitMs: number;
+}
+
 export interface TelegramDeliveryResult {
   isDelivered: boolean;
 }
@@ -25,6 +32,7 @@ export interface TelegramDeliveryResult {
 export interface TelegramMessageKind {
   correlationPrefix: string;
   messageType: string;
+  priority: TelegramMessagePriority;
 }
 
 export interface TelegramSendFailureContext {
