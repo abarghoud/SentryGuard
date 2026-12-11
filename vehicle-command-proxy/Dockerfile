@@ -1,5 +1,5 @@
 ARG TARGETPLATFORM
-FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS vehicle-command-binary
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS vehicle-command-binary
 RUN apk add --no-cache git
 WORKDIR /go/src/github.com/teslamotors/vehicle-command
 RUN git clone https://github.com/abarghoud/vehicle-command-with-boombox.git . && git checkout 0c73edf421b98abd26c7210edb767bf88ee9538a
