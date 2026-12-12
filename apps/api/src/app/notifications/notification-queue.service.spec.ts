@@ -1,7 +1,10 @@
+import { Logger } from '@nestjs/common';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { NotificationLane } from './notification-lane.enum';
 import { NotificationQueueService } from './notification-queue.service';
 import { TokenBucketRateLimiterService } from '../../common/services/token-bucket-rate-limiter.service';
+import { AlertChannelDeliveryError } from '../alerts/common/alert-channel-delivery.error';
+import { NotificationChannel } from '../alerts/enums/notification-channel.enum';
 
 describe('The NotificationQueueService class', () => {
   let mockRateLimiter: MockProxy<TokenBucketRateLimiterService>;
@@ -259,6 +262,61 @@ describe('The NotificationQueueService class', () => {
       await service.drain(100);
 
       expect(Date.now() - start).toBeLessThan(2000);
+    });
+  });
+
+  describe('The log level of a failed job', () => {
+    let service: NotificationQueueService;
+    let errorSpy: jest.SpyInstance;
+    let warnSpy: jest.SpyInstance;
+
+    const runFailingJob = async (error: unknown): Promise<void> => {
+      service.enqueue(jest.fn().mockRejectedValue(error), { label: 'sentry:user-1', vin: 'VIN-1' });
+      await service.drain(1000);
+    };
+
+    beforeEach(() => {
+      service = new NotificationQueueService(mockRateLimiter, 100, 2);
+      errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    describe('When a channel failed but another one delivered the alert', () => {
+      beforeEach(async () => {
+        await runFailingJob(new AlertChannelDeliveryError('Alert delivery failed on telegram', [NotificationChannel.Expo]));
+      });
+
+      it('should log the job failure as a warning', () => {
+        expect(warnSpy).toHaveBeenCalledWith('[NOTIFICATION_QUEUE] Failed to execute notification sentry:user-1 for VIN VIN-1: Alert delivery failed on telegram');
+      });
+
+      it('should not log the job failure as an error', () => {
+        expect(errorSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When no channel delivered the alert', () => {
+      beforeEach(async () => {
+        await runFailingJob(new AlertChannelDeliveryError('Alert delivery failed on expo,telegram', []));
+      });
+
+      it('should log the job failure as an error', () => {
+        expect(errorSpy).toHaveBeenCalledWith('[NOTIFICATION_QUEUE] Failed to execute notification sentry:user-1 for VIN VIN-1: Alert delivery failed on expo,telegram');
+      });
+    });
+
+    describe('When the job fails for another reason', () => {
+      beforeEach(async () => {
+        await runFailingJob(new Error('Database connection failed'));
+      });
+
+      it('should log the job failure as an error', () => {
+        expect(errorSpy).toHaveBeenCalledWith('[NOTIFICATION_QUEUE] Failed to execute notification sentry:user-1 for VIN VIN-1: Database connection failed');
+      });
     });
   });
 });

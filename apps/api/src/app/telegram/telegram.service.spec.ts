@@ -398,7 +398,7 @@ describe('The TelegramService class', () => {
 
         const result = service.sendSentryAlert(fakeUserId, alertInfo, 'en', undefined, false);
         const rejection = expect(result).rejects.toThrow('ETIMEDOUT: Telegram notification request timed out after 5000ms');
-        await jest.advanceTimersByTimeAsync(10000);
+        await jest.advanceTimersByTimeAsync(11000);
 
         await rejection;
       });
@@ -418,7 +418,7 @@ describe('The TelegramService class', () => {
 
         const result = service.sendSentryAlert(fakeUserId, alertInfo, 'en', undefined, false);
         const rejection = expect(result).rejects.toThrow('ETIMEDOUT: Telegram notification request timed out after 5000ms');
-        await jest.advanceTimersByTimeAsync(10000);
+        await jest.advanceTimersByTimeAsync(11000);
 
         await rejection;
         expect(receivedSignals).toHaveLength(2);
@@ -446,31 +446,57 @@ describe('The TelegramService class', () => {
     });
 
     describe('When the first attempt fails with a fast ETIMEDOUT and the second succeeds', () => {
-      let result: boolean;
+      let pending: Promise<boolean>;
 
       beforeEach(async () => {
         mockTelegramBotService.sendMessage.mockRejectedValueOnce(buildNetworkError('ETIMEDOUT')).mockResolvedValueOnce(true);
 
-        const pending = service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false);
+        pending = service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false);
         await jest.advanceTimersByTimeAsync(0);
-        result = await pending;
       });
 
-      it('should retry once, immediately', () => {
-        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(2);
+      afterEach(async () => {
+        await jest.advanceTimersByTimeAsync(1000);
+        await pending;
       });
 
-      it('should send the first attempt over the shared client and the retry over a fresh connection', () => {
-        expect(mockTelegramBotService.sendMessage.mock.calls[0][4]).toBe(false);
-        expect(mockTelegramBotService.sendMessage.mock.calls[1][4]).toBe(true);
+      it('should not retry while the connection may still be down', () => {
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(1);
       });
 
-      it('should report the alert as delivered', () => {
-        expect(result).toBe(true);
+      it('should still hold the retry back one millisecond before the delay is over', async () => {
+        await jest.advanceTimersByTimeAsync(999);
+
+        expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(1);
       });
 
-      it('should not schedule a background retry', () => {
-        expect(mockRetryManager.addToRetry).not.toHaveBeenCalled();
+      describe('When the retry delay is over', () => {
+        let result: boolean;
+
+        beforeEach(async () => {
+          await jest.advanceTimersByTimeAsync(1000);
+          result = await pending;
+        });
+
+        it('should retry once', () => {
+          expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(2);
+        });
+
+        it('should send the first attempt over the shared client', () => {
+          expect(mockTelegramBotService.sendMessage.mock.calls[0][4]).toBe(false);
+        });
+
+        it('should send the retry over a fresh connection', () => {
+          expect(mockTelegramBotService.sendMessage.mock.calls[1][4]).toBe(true);
+        });
+
+        it('should report the alert as delivered', () => {
+          expect(result).toBe(true);
+        });
+
+        it('should not schedule a background retry', () => {
+          expect(mockRetryManager.addToRetry).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -489,7 +515,7 @@ describe('The TelegramService class', () => {
           .mockResolvedValueOnce(true);
 
         const pending = service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false);
-        await jest.advanceTimersByTimeAsync(5000);
+        await jest.advanceTimersByTimeAsync(6000);
         result = await pending;
       });
 
@@ -501,9 +527,12 @@ describe('The TelegramService class', () => {
         expect(firstSignal?.aborted).toBe(true);
       });
 
-      it('should retry once at once over a fresh connection and deliver the alert', () => {
+      it('should retry once over a fresh connection a second after the timeout', () => {
         expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(2);
         expect(mockTelegramBotService.sendMessage.mock.calls[1][4]).toBe(true);
+      });
+
+      it('should deliver the alert', () => {
         expect(result).toBe(true);
       });
 
@@ -544,7 +573,7 @@ describe('The TelegramService class', () => {
         mockTelegramBotService.sendMessage.mockRejectedValue(buildNetworkError('ECONNRESET'));
 
         const rejection = expect(service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false)).rejects.toThrow('reason:');
-        await jest.advanceTimersByTimeAsync(0);
+        await jest.advanceTimersByTimeAsync(1000);
         await rejection;
         await jest.advanceTimersByTimeAsync(5000);
 
@@ -560,7 +589,7 @@ describe('The TelegramService class', () => {
           .mockResolvedValueOnce(true);
 
         const pending = service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false);
-        await jest.advanceTimersByTimeAsync(1000);
+        await jest.advanceTimersByTimeAsync(2000);
 
         await expect(pending).resolves.toBe(true);
         expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(3);
@@ -659,7 +688,7 @@ describe('The TelegramService class', () => {
         mockTelegramBotService.sendMessage.mockImplementation(() => new Promise<boolean>(() => undefined));
 
         const rejection = expect(service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false)).rejects.toThrow('ETIMEDOUT');
-        await jest.advanceTimersByTimeAsync(10000);
+        await jest.advanceTimersByTimeAsync(11000);
         await rejection;
         await jest.advanceTimersByTimeAsync(5000);
 
@@ -674,24 +703,32 @@ describe('The TelegramService class', () => {
           .mockImplementationOnce(() => new Promise<boolean>((_, reject) => setTimeout(() => reject(buildNetworkError('ECONNREFUSED')), 4_900)));
 
         const rejection = expect(service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false)).rejects.toThrow('reason:');
-        await jest.advanceTimersByTimeAsync(9_800);
+        await jest.advanceTimersByTimeAsync(10_800);
         await rejection;
 
         expect(mockTelegramBotService.sendMessage).toHaveBeenCalledTimes(2);
       });
     });
 
-    describe('When the final failure is logged', () => {
-      it('should log the error code instead of an empty object', async () => {
+    describe('When the final failure is left to the caller to report', () => {
+      it('should keep the error code on the error it throws', async () => {
+        mockTelegramBotService.sendMessage.mockRejectedValue(buildNetworkError('ETIMEDOUT'));
+
+        const rejection = expect(service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false)).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+        await jest.advanceTimersByTimeAsync(1000);
+
+        await rejection;
+      });
+
+      it('should not log the failure before the caller knows which channels delivered', async () => {
         const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
         mockTelegramBotService.sendMessage.mockRejectedValue(buildNetworkError('ETIMEDOUT'));
 
         const rejection = expect(service.sendSentryAlert(fakeUserId, retryAlertInfo, 'en', undefined, false)).rejects.toThrow('reason:');
-        await jest.advanceTimersByTimeAsync(0);
+        await jest.advanceTimersByTimeAsync(1000);
         await rejection;
 
-        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('code=ETIMEDOUT'));
-        expect(errorSpy.mock.calls.flat().join(' ')).not.toContain('FAKE');
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('Failed to send'));
         errorSpy.mockRestore();
       });
     });
@@ -743,6 +780,27 @@ describe('The TelegramService class', () => {
 
       it('should send it without waiting', () => {
         expect(mockTelegramBotService.sendMessage).toHaveBeenCalledWith(otherChatId, expect.any(String), undefined, expect.any(AbortSignal), false);
+      });
+    });
+
+    describe('When a send retries after a stalled connection', () => {
+      let waitForTurnSpy: jest.SpyInstance;
+
+      beforeEach(async () => {
+        waitForTurnSpy = jest.spyOn(TelegramChatThrottle.prototype, 'waitForTurn');
+        mockTelegramBotService.sendMessage.mockRejectedValueOnce(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })).mockResolvedValueOnce(true);
+
+        const pending = service.sendSentryAlert(fakeUserId, pacedAlertInfo, 'en', undefined, false);
+        await jest.advanceTimersByTimeAsync(1000);
+        await pending;
+      });
+
+      afterEach(() => {
+        waitForTurnSpy.mockRestore();
+      });
+
+      it('should take a single turn on the chat for the send and its retry', () => {
+        expect(waitForTurnSpy).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -812,7 +870,7 @@ describe('The TelegramService class', () => {
       });
 
       it('should log the refusal as a warning', () => {
-        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('TelegramChatThrottledError'));
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[TELEGRAM_CHAT_THROTTLED]'));
       });
     });
 

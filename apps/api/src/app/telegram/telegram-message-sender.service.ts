@@ -3,6 +3,7 @@ import { TelegramError } from 'telegraf';
 
 import { TELEGRAM_CHAT_MAX_WAIT_MS } from '../../config/telegram-chat-throttle.config';
 import { TELEGRAM_REQUEST_TIMEOUT_MS } from '../../config/telegram-request-timeout.config';
+import { TELEGRAM_STALLED_RETRY_DELAY_MS } from '../../config/telegram-stalled-retry.config';
 import { CaughtError } from '../../common/utils/caught-error';
 import { OperationTimeoutError } from '../../common/utils/operation-timeout.error';
 import { withTimeout } from '../../common/utils/with-timeout.util';
@@ -173,7 +174,7 @@ export class TelegramMessageSender {
     }
 
     if (isStalledConnection) {
-      return state.hasRetriedStalledConnection ? null : 0;
+      return state.hasRetriedStalledConnection ? null : TELEGRAM_STALLED_RETRY_DELAY_MS;
     }
 
     return this.resolveRetryDelayForError(error, IMMEDIATE_RETRY_DELAYS_MS[state.retryIndex]);

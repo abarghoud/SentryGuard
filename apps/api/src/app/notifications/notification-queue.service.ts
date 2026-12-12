@@ -4,6 +4,7 @@ import pLimit from 'p-limit';
 import { TokenBucketRateLimiterService } from '../../common/services/token-bucket-rate-limiter.service';
 import { NotificationLane } from './notification-lane.enum';
 import { NotificationJobContext } from './notification-queue.types';
+import { AlertChannelDeliveryError } from '../alerts/common/alert-channel-delivery.error';
 
 const DRAIN_POLL_INTERVAL_MS = 50;
 const STATS_LOG_INTERVAL_MS = 60_000;
@@ -138,10 +139,7 @@ export class NotificationQueueService implements OnModuleDestroy {
       this.processedCount++;
     } catch (error) {
       this.failedCount++;
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      this.logger.error(
-        `[NOTIFICATION_QUEUE] Failed to execute notification ${context.label} for VIN ${context.vin}: ${errorMessage}`
-      );
+      this.logTaskFailure(error, context);
     }
   }
 
@@ -183,5 +181,18 @@ export class NotificationQueueService implements OnModuleDestroy {
 
   private sleep(milliseconds: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
+  }
+
+  private logTaskFailure(error: unknown, context: NotificationJobContext): void {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+
+    this.logger[this.resolveFailureLogLevel(error)](
+      `[NOTIFICATION_QUEUE] Failed to execute notification ${context.label} for VIN ${context.vin}: ${errorMessage}`
+    );
+  }
+
+  private resolveFailureLogLevel(error: unknown): 'warn' | 'error' {
+    const isPartiallyDelivered = error instanceof AlertChannelDeliveryError && error.deliveredChannels.length > 0;
+    return isPartiallyDelivered ? 'warn' : 'error';
   }
 }
