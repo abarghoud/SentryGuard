@@ -27,7 +27,7 @@ export class TelegramSendFailurePolicy implements OnModuleDestroy {
     } else if (this.isRetryable(error) && context.shouldScheduleRetry) {
       this.scheduleRetry(error as Error, context);
     } else {
-      this.logSendFailure(error, context);
+      this.logUnlessCallerReports(error, context);
       throw error;
     }
   }
@@ -58,7 +58,13 @@ export class TelegramSendFailurePolicy implements OnModuleDestroy {
     this.retryManager.addToRetry(async () => { await retrySend(); }, error, `${kind.correlationPrefix}-${userId}-${Date.now()}`);
   }
 
+  private logUnlessCallerReports(error: unknown, context: TelegramSendFailureContext): void {
+    if (context.shouldScheduleRetry) {
+      this.logSendFailure(error, context);
+    }
+  }
+
   private logSendFailure(error: unknown, { kind, userId }: TelegramSendFailureContext): void {
-    this.logger[error instanceof TelegramChatThrottledError ? 'warn' : 'error'](`❌ Failed to send ${kind.messageType} to user: ${userId}: ${new CaughtError(error).describe()}`);
+    this.logger.error(`❌ Failed to send ${kind.messageType} to user: ${userId}: ${new CaughtError(error).describe()}`);
   }
 }

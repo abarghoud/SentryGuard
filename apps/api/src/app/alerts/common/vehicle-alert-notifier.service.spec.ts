@@ -190,10 +190,11 @@ describe('The VehicleAlertNotifierService class', () => {
 
     describe('When push succeeds but Telegram fails', () => {
       let errorSpy: jest.SpyInstance;
+      let warnSpy: jest.SpyInstance;
 
       beforeEach(async () => {
         errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-        jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
         mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla' } as Vehicle]);
         mockUserLanguageService.getUserLanguage.mockResolvedValue('en');
         mockAlertNotifierRegistry.notify.mockRejectedValue(Object.assign(new Error('request failed'), { code: 'ETIMEDOUT' }));
@@ -218,11 +219,15 @@ describe('The VehicleAlertNotifierService class', () => {
         );
       });
 
-      it('should log which channel failed and which one delivered', () => {
-        expect(errorSpy).toHaveBeenCalledWith(
+      it('should log which channel failed and which one delivered as a warning', () => {
+        expect(warnSpy).toHaveBeenCalledWith(
           '[ALERT_CHANNEL_FAILED][corr-123] user=user-1 alert=alert-user-1 failed=telegram ' +
           'channels={expo:ok, telegram:ETIMEDOUT}'
         );
+      });
+
+      it('should not log ALERT_CHANNEL_FAILED as an error', () => {
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('[ALERT_CHANNEL_FAILED]'));
       });
     });
 
@@ -252,9 +257,12 @@ describe('The VehicleAlertNotifierService class', () => {
     });
 
     describe('When push fails but Telegram succeeds', () => {
+      let errorSpy: jest.SpyInstance;
+      let warnSpy: jest.SpyInstance;
+
       beforeEach(async () => {
-        jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-        jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+        warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
         mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla' } as Vehicle]);
         mockUserLanguageService.getUserLanguage.mockResolvedValue('en');
         mockNotificationsService.sendPushAlert.mockRejectedValue(new Error('Push Error'));
@@ -274,6 +282,14 @@ describe('The VehicleAlertNotifierService class', () => {
           expect.any(Object)
         );
         expect(mockAlertNotificationStateService.markNotificationSent).not.toHaveBeenCalled();
+      });
+
+      it('should log ALERT_CHANNEL_FAILED as a warning', () => {
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[ALERT_CHANNEL_FAILED][corr-123] user=user-1 alert=alert-user-1 failed=expo'));
+      });
+
+      it('should not log ALERT_CHANNEL_FAILED as an error', () => {
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('[ALERT_CHANNEL_FAILED]'));
       });
     });
 

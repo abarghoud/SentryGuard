@@ -6,6 +6,8 @@ import { resolveVehicleLabel } from '../../../common/utils/vehicle-label.util';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AlertNotificationStateService } from '../alert-notification-state.service';
 import { AlertSound, DEFAULT_ALERT_SOUND } from '../enums/alert-sound.enum';
+import { TelegramChatThrottledError } from '../../telegram/telegram-chat-throttled.error';
+import { AlertDeliveryReport } from './alert-delivery-report';
 import { AlertNotifierPayload, AlertNotifierRegistry } from './alert-notifier.registry';
 import { ChannelOutcome, DeliveryOutcomes } from './alert-delivery.types';
 import { ChannelOutcomeStatus } from './channel-outcome-status.enum';
@@ -34,7 +36,21 @@ export class AlertChannelDeliveryService {
       this.deliverChannel(payload, NotificationChannel.Telegram, alreadyDelivered, () => this.sendTelegramNotification(payload, userLanguage)),
     ]);
 
-    return { expo, telegram };
+    const outcomes = { expo, telegram };
+    this.logTelegramFailure(payload, outcomes, alreadyDelivered);
+    return outcomes;
+  }
+
+  private logTelegramFailure(payload: AlertNotifierPayload, outcomes: DeliveryOutcomes, alreadyDelivered: ReadonlySet<NotificationChannel>): void {
+    if (outcomes.telegram.status === ChannelOutcomeStatus.Failed) {
+      const level = this.resolveFailureLogLevel(outcomes, alreadyDelivered);
+      this.logger[level](`❌ Failed to send ${payload.type} alert to user: ${payload.userId}: ${new CaughtError(outcomes.telegram.error).describe()}`);
+    }
+  }
+
+  private resolveFailureLogLevel(outcomes: DeliveryOutcomes, alreadyDelivered: ReadonlySet<NotificationChannel>): 'warn' | 'error' {
+    const isDeferral = outcomes.telegram.error instanceof TelegramChatThrottledError;
+    return isDeferral || new AlertDeliveryReport(outcomes, alreadyDelivered).hasDelivered ? 'warn' : 'error';
   }
 
   private async deliverChannel(

@@ -110,8 +110,12 @@ export class UserAlertNotificationService {
     const line = `[${this.resolveFailureTag(report)}][${payload.correlationId}] user=${payload.userId} alert=${payload.alertEventId} ` +
       `failed=${failedChannels} channels=${report.describeChannels()}`;
 
-    this.logger[report.isDeferredOnly ? 'warn' : 'error'](line);
+    this.logger[this.resolveFailureLogLevel(report)](line);
     throw new AlertChannelDeliveryError(`Alert delivery failed on ${failedChannels}`, report.newlyDelivered, report.isDeferredOnly);
+  }
+
+  private resolveFailureLogLevel(report: AlertDeliveryReport): 'warn' | 'error' {
+    return report.isDeferredOnly || report.hasDelivered ? 'warn' : 'error';
   }
 
   private resolveFailureTag(report: AlertDeliveryReport): string {

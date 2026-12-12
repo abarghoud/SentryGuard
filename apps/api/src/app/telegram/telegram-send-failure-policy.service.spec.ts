@@ -117,11 +117,38 @@ describe('The TelegramSendFailurePolicy class', () => {
         await Promise.allSettled([policy.handle(new TelegramChatThrottledError('chat-1', 3000), buildContext(false))]);
       });
 
-      it('should log the deferral as a warning', () => {
-        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to send sentry alert to user: user-123'));
+      it('should leave the report of the deferral to the caller', () => {
+        expect(warnSpy).not.toHaveBeenCalled();
       });
 
       it('should not log it as an error', () => {
+        expect(errorSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When the network failed but the caller keeps the retry', () => {
+      const networkError = new Error('request failed, reason: ECONNRESET');
+      let act: () => Promise<void>;
+
+      beforeEach(() => {
+        act = () => policy.handle(networkError, buildContext(false));
+      });
+
+      it('should give the error back to the caller', async () => {
+        await expect(act()).rejects.toThrow(networkError);
+      });
+
+      it('should leave the choice of the log level to the caller', async () => {
+        await Promise.allSettled([act()]);
+
+        expect(errorSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When Telegram rejects the message for good but the caller keeps the retry', () => {
+      it('should leave the report of the failure to the caller', async () => {
+        await Promise.allSettled([policy.handle(new TelegramError({ error_code: 400, description: 'Bad Request' }), buildContext(false))]);
+
         expect(errorSpy).not.toHaveBeenCalled();
       });
     });
