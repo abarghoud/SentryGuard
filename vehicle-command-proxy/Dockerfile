@@ -2,7 +2,7 @@ ARG TARGETPLATFORM
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS vehicle-command-binary
 RUN apk add --no-cache git
 WORKDIR /go/src/github.com/teslamotors/vehicle-command
-RUN git clone https://github.com/abarghoud/vehicle-command-with-boombox.git . && git checkout 0c73edf421b98abd26c7210edb767bf88ee9538a
+RUN git clone https://github.com/abarghoud/vehicle-command-with-boombox.git . && git checkout 1ba02b7ee602d1f438ee73c0f4403256aef94254
 ARG TARGETOS TARGETARCH
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 go build -ldflags="-s -w" -o /usr/local/bin/tesla-http-proxy ./cmd/tesla-http-proxy
 
