@@ -86,10 +86,6 @@ export const faqCategories: FaqCategoryData[] = [
       {
         questionKey: 'How do I get started with SentryGuard?',
         answerKey: 'How to get started with SentryGuard',
-        answerLinks: [
-          { href: '/dashboard/vehicles' },
-          { href: '/dashboard/telegram' },
-        ],
       },
       {
         questionKey: 'What permissions does SentryGuard need?',
@@ -102,7 +98,6 @@ export const faqCategories: FaqCategoryData[] = [
       {
         questionKey: 'How do I link my Telegram account?',
         answerKey: 'How to link Telegram account',
-        answerLinks: [{ href: '/dashboard/telegram' }],
       },
       {
         questionKey:
@@ -145,10 +140,6 @@ export const faqCategories: FaqCategoryData[] = [
         questionKey:
           "I'm not receiving Telegram alerts. What should I do?",
         answerKey: 'Not receiving alerts help',
-        answerLinks: [
-          { href: '/dashboard/telegram' },
-          { href: '/dashboard/vehicles' },
-        ],
       },
       {
         questionKey:
@@ -164,7 +155,6 @@ export const faqCategories: FaqCategoryData[] = [
         questionKey:
           'SentryGuard shows "Virtual Key Not Paired". What does this mean?',
         answerKey: 'Virtual key not paired help',
-        answerLinks: [{ href: '/dashboard/vehicles' }],
       },
       {
         questionKey: 'Does SentryGuard support older Model S/X vehicles?',
@@ -184,11 +174,6 @@ export const faqCategories: FaqCategoryData[] = [
         questionKey:
           'Does SentryGuard work without internet connection?',
         answerKey: 'Internet connection requirement explanation',
-      },
-      {
-        questionKey:
-          'Why does the app crash when I use browser translation?',
-        answerKey: 'Browser translation issue explanation',
       },
     ],
   },

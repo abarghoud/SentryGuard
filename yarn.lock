@@ -9403,7 +9403,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@tesla-guard/webapp@workspace:apps/webapp"
   dependencies:
-    "@tanstack/react-query": "npm:^5.100.6"
     autoprefixer: "npm:10.4.20"
     i18next: "npm:^25.6.0"
     i18next-parser: "npm:^9.3.0"

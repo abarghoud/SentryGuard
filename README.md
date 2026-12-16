@@ -63,8 +63,8 @@ SentryGuard is a comprehensive security monitoring solution for Tesla vehicles. 
 - 🔐 **Tesla OAuth Authentication** - Official, secure authentication powered by Tesla with deep-link support
 - 🚗 **Multi-Vehicle Support** - Monitor and configure all your Tesla vehicles from a single account
 - 📊 **Real-time Telemetry** - Detect Sentry Mode events and intrusion attempts even when Sentry Mode is turned off to save battery
-- 🚨 **Break-in Offensive Response** - Automatically honk the horn or trigger boombox sounds when a break-in is detected (configurable per vehicle via mobile, web, or Telegram)
-- 🌐 **Responsive WebApp** - Next.js web portal with SSR and clean, modern interface
+- 🚨 **Break-in Offensive Response** - Automatically honk the horn or trigger boombox sounds when a break-in is detected (configurable per vehicle via the mobile app or Telegram)
+- 🌐 **Public Website** - Next.js marketing site with SSR (landing, FAQ, supporters, legal pages, store redirect)
 - 🔒 **Secure by Design** - End-to-end token encryption (AES-256-GCM), server-side session management, and Cloudflare WAF protection
 
 ## 📱 Mobile App Showcase
@@ -82,7 +82,7 @@ SentryGuard is a comprehensive security monitoring solution for Tesla vehicles. 
 This is an Nx monorepo containing:
 
 - **`apps/api`** - NestJS backend API with TypeORM + PostgreSQL
-- **`apps/webapp`** - Next.js frontend with App Router (SSR & SEO-optimized)
+- **`apps/webapp`** - Next.js public website with App Router (SSR & SEO-optimized); no login or dashboard
 - **`apps/mobile`** - Expo / React Native mobile app for iOS, Android and Expo Web
 - **`libs/`** - Shared domain libraries (`@sentryguard/telegram-domain`, `@sentryguard/beta-domain`)
 
@@ -108,7 +108,7 @@ Detailed mobile documentation: [apps/mobile/README.md](apps/mobile/README.md)
 - Tesla Fleet API & Tesla Command Proxy
 - Kafka & Fleet Telemetry TLS Ingest
 
-**Frontend (Web):**
+**Public website:**
 
 - Next.js - React framework with SSR
 - React - UI library
@@ -119,7 +119,7 @@ Detailed mobile documentation: [apps/mobile/README.md](apps/mobile/README.md)
 
 ## 🚀 How to Use
 
-### Option 1: Mobile App (Recommended)
+### The Mobile App
 
 1. **Download the App**: Get SentryGuard on [iOS (App Store) or Android (Google Play)](https://sentryguard.org/download).
 2. **Login with Tesla**: Sign in securely with your Tesla account via official OAuth.
@@ -131,12 +131,11 @@ Detailed mobile documentation: [apps/mobile/README.md](apps/mobile/README.md)
 
 ---
 
-### Option 2: WebApp & Telegram
+### Telegram Alerts (Optional)
 
-1. **Login with Tesla**: Visit the [web application](https://sentryguard.org) and authenticate.
-2. **Configure Vehicles**: Sync your fleet and activate telemetry monitoring for each vehicle.
-3. **Link Telegram (Optional)**: Head to the Telegram section, generate your linking token, and start the SentryGuard bot.
-4. **Receive Dual-Channel Alerts**: Get alerts in your Telegram chat and toggle offensive responses with inline buttons.
+Alongside push notifications, you can receive your alerts on Telegram: in the app, open **Settings → Set up Telegram**, generate your link and start the SentryGuard bot. Telegram alerts come with inline buttons to toggle the offensive response.
+
+> The web dashboard was retired in December 2026: sign-in and configuration happen in the mobile app.
 
 ## 🔧 Development
 

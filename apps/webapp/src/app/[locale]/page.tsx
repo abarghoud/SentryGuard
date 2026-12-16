@@ -3,9 +3,6 @@ import { getTranslation } from '@/core/i18n/server-i18n';
 import { SUPPORTED_LOCALES } from '@/core/i18n/i18n-config';
 import { SITE_URL } from '@/core/site';
 import PublicLayout from '@/components/PublicLayout';
-import AuthRedirect from '@/components/AuthRedirect';
-import TeslaLoginButton from '@/components/TeslaLoginButton';
-import SessionExpiredBanner from '@/components/SessionExpiredBanner';
 import LocalizedImage from '@/components/LocalizedImage';
 import AiIllustrationWrapper from '@/components/AiIllustrationWrapper';
 import ComparisonItem from '@/components/home/ComparisonItem';
@@ -66,7 +63,7 @@ function buildSoftwareApplicationJsonLd(locale: string, description: string) {
     '@type': 'SoftwareApplication',
     name: 'SentryGuard',
     applicationCategory: 'SecurityApplication',
-    operatingSystem: 'iOS, Android, Web',
+    operatingSystem: 'iOS, Android',
     url: `${SITE_URL}/${locale}`,
     description,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
@@ -121,11 +118,7 @@ export default async function HomePage({ params }: HomePageProps) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
 
-      <AuthRedirect />
-
       <div className="container mx-auto px-6 pt-6 pb-12 md:pt-10 md:pb-20 lg:pt-12 lg:pb-24">
-        <SessionExpiredBanner />
-        
         <div className="grid md:grid-cols-2 gap-12 items-center">
           <div className="text-left">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-50 text-red-600 text-sm font-semibold mb-6 border border-red-100 shadow-sm">
@@ -148,14 +141,8 @@ export default async function HomePage({ params }: HomePageProps) {
                     {t('Get the mobile app')}
                   </p>
                   <StoreBadges className="justify-start" />
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm text-gray-400">{t('or')}</span>
-                    <TeslaLoginButton variant="secondary" />
-                  </div>
                 </>
-              ) : (
-                <TeslaLoginButton />
-              )}
+              ) : null}
               <p className="text-sm text-gray-500 flex items-center">
                 <svg className="w-4 h-4 mr-2 text-green-500" fill="currentColor" viewBox="0 0 20 20">
                   <path

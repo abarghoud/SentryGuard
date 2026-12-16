@@ -58,7 +58,7 @@ Complete guide to deploy SentryGuard on your own server (Synology NAS, VPS, etc.
 
 **Services:**
 
-- **webapp**: Next.js frontend (internal port 3000)
+- **webapp**: Next.js public website (internal port 3000): landing, FAQ, legal pages and the `/download` store redirect. There is no web dashboard: users sign in and configure SentryGuard in the mobile app (see [9.5](#95-connect-mobile-apps-ios--android))
 - **api**: NestJS backend (internal port 3001)
 - **postgres**: PostgreSQL database
 - **kafka**: Message broker for telemetry data (KRaft mode, no Zookeeper required)
@@ -170,9 +170,6 @@ Create these DNS records pointing to your server:
 | `yourdomain.com`                 | A    | Your server IP |
 | `api.yourdomain.com`             | A    | Your server IP |
 | `fleet-telemetry.yourdomain.com` | A    | Your server IP |
-
-> [!IMPORTANT]
-> **Domain Matching Requirement**: The Webapp (`yourdomain.com`) and API (`api.yourdomain.com`) **must share the same registrable parent domain** (eTLD+1). The application uses a secure httpOnly cookie flow for authentication; browsers will not send the cookie on cross-site requests (e.g., `sentryguard.com` and `sentryguard-api.net`).
 
 > **Important**: If you use Cloudflare, set `fleet-telemetry.yourdomain.com` to **DNS only** (grey cloud). Cloudflare's proxy does not handle TLS connections on custom ports.
 
@@ -621,9 +618,9 @@ Then update deliberately, after reading the changelog.
 
 ### 9.1 Virtual Key Pairing
 
-After logging in for the first time:
+After logging in for the first time in the mobile app (see [9.5](#95-connect-mobile-apps-ios--android)):
 
-1. Click "Pair Virtual Key" in the webapp
+1. In the **Vehicles** tab, tap **Open Tesla** on the "Virtual key not paired" card (the onboarding also offers it)
 2. This opens Tesla's website — approve the key in the Tesla app on your phone
 3. Return to SentryGuard and refresh vehicles
 
@@ -694,6 +691,11 @@ You can use the official SentryGuard mobile app from the [App Store or Google Pl
 5. Tap **Save**.
 6. Tap **Tesla Login**. The OAuth flow and all subsequent telemetry/command requests will now communicate directly with your self-hosted backend.
 
+**Push notifications** need no setup: the app registers its push token with your API, which sends the alerts
+through Expo's push service for the official app, with no key and no Apple, Google or Expo account on your side.
+They depend on the official app's Expo project, and the alert texts go through Expo's servers. Telegram alerts
+do not depend on it.
+
 ---
 
 ## 10. Environment Variables Reference
@@ -719,12 +721,10 @@ You can use the official SentryGuard mobile app from the [App Store or Google Pl
 | `TESLA_PROXY_CA_CERT_BASE64`            | Base64 of the self-signed root anchoring the proxy cert (7.6)  | ISRG roots, or your own `ca.crt`                    |
 | `TESLA_PROXY_TLS_SERVERNAME`            | Override the verified name (rarely needed, see 7.6)            | —                                                   |
 | `TESLA_PUBLIC_KEY_BASE64`               | Base64 of Tesla public key                                     | Output from `generate-certs.sh`                     |
-| `WEBAPP_URL`                            | Webapp public URL (for CORS + redirects)                       | `https://yourdomain.com`                            |
+| `WEBAPP_URL`                            | Public website URL (CORS, legal pages, app download redirect)  | `https://yourdomain.com`                            |
 | `CORS_ALLOWED_ORIGINS`                  | Additional CORS origins (comma-separated)                      | `https://yourdomain.com,https://api.yourdomain.com` |
-| `NEXT_PUBLIC_API_URL`                   | API URL for webapp client-side calls (runtime)                 | `https://api.yourdomain.com`                        |
-| `NEXT_PUBLIC_VIRTUAL_KEY_PAIRING_URL`   | Tesla virtual key pairing URL (runtime)                        | `https://tesla.com/_ak/yourdomain.com`              |
+| `NEXT_PUBLIC_API_URL`                   | API URL the website calls server-side (supporters page)        | `https://api.yourdomain.com`                        |
 | `NEXT_PUBLIC_ROLLBAR_CLIENT_TOKEN`      | Rollbar client-side error tracking token (runtime)             | —                                                   |
-| `NEXT_PUBLIC_DISCORD_URL`               | Discord invite URL (runtime)                                   | `https://discord.gg/your-invite`                    |
 
 ### Optional
 
@@ -742,6 +742,8 @@ You can use the official SentryGuard mobile app from the [App Store or Google Pl
 | `WEBAPP_PORT`                          | `3020`                                        | Host port for webapp                             |
 | `FLEET_TELEMETRY_PORT`                 | `11111`                                       | Host port for fleet-telemetry                    |
 | `TESLA_KEY_NAME`                       | `sentryguard`                                 | Name for the virtual key registration            |
+| `NEXT_PUBLIC_APP_STORE_URL`            | The official SentryGuard app                  | App Store link shown by the website and `/download` |
+| `NEXT_PUBLIC_GOOGLE_PLAY_URL`          | The official SentryGuard app                  | Google Play link shown by the website and `/download` |
 | `SENTRY_MODE_INTERVAL_SECONDS`         | `30`                                          | Sentry mode telemetry interval                   |
 | `BREAK_IN_MONITORING_INTERVAL_SECONDS` | `30`                                          | Break-in monitoring interval                     |
 | `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS`   | `300`                                         | Older `Aware` events are summarised instead of alerted one by one |
@@ -820,7 +822,7 @@ docker logs sentryguard-api 2>&1 | grep -i "migration\|error"
 
 Possible reasons:
 
-- `missing_key`: Virtual key not yet paired — click "Pair Virtual Key" in the webapp
+- `missing_key`: Virtual key not yet paired — pair it from the mobile app (see [9.1](#91-virtual-key-pairing))
 - `unsupported_hardware`: Pre-2018 Model S/X don't support telemetry
 - `unsupported_firmware`: Vehicle firmware needs updating
 - `max_configs`: Too many telemetry configs already registered with Tesla

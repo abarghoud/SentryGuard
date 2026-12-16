@@ -11,10 +11,9 @@ export function middleware(request: NextRequest): NextResponse {
     return response;
   }
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
   const isProduction = process.env.NODE_ENV === 'production';
 
-  response.headers.set('Content-Security-Policy', buildCspHeader(apiUrl, isProduction));
+  response.headers.set('Content-Security-Policy', buildCspHeader(isProduction));
 
   return response;
 }

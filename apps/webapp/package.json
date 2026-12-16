@@ -3,7 +3,6 @@
   "version": "0.0.1",
   "private": true,
   "dependencies": {
-    "@tanstack/react-query": "^5.100.6",
     "i18next": "^25.6.0",
     "next": "16.4.6",
     "react": "^19.0.0",

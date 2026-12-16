@@ -3,8 +3,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { i18n, addLocaleIfNeeded } from './I18nProvider';
-import { hasToken } from '../core/api/token-manager';
-import { useUserQuery } from '../features/user/di';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, setLocaleCookie } from '../core/i18n/i18n-config';
 
 const FLAGS = {
@@ -43,7 +41,6 @@ export default function LanguageSwitcher({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const pathname = usePathname();
-  const { updateLanguageMutation } = useUserQuery();
 
   useEffect(() => {
     setCurrentLang(i18n.language);
@@ -74,14 +71,6 @@ export default function LanguageSwitcher({
     document.documentElement.lang = lng;
     setLocaleCookie(lng);
     setIsOpen(false);
-
-    if (hasToken()) {
-      try {
-        await updateLanguageMutation.mutateAsync(lng as 'en' | 'fr');
-      } catch (error) {
-        console.warn('Failed to update language on server:', error);
-      }
-    }
 
     const currentLocale = SUPPORTED_LOCALES.find(
       (locale) =>

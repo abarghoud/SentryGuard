@@ -3,6 +3,17 @@
  
 const { composePlugins, withNx } = require('@nx/next');
 
+const retiredDashboardPaths = [
+  '/dashboard',
+  '/dashboard/:path*',
+  '/onboarding',
+  '/consent',
+  '/callback',
+  '/revoked',
+  '/scopes-fix',
+  '/waitlist',
+];
+
 /**
  * @type {import('@nx/next/plugins/with-nx').WithNxOptions}
  **/
@@ -21,6 +32,13 @@ const nextConfig = {
     ignoreBuildErrors: true,
   },
   productionBrowserSourceMaps: false,
+  async redirects() {
+    return retiredDashboardPaths.map((source) => ({
+      source,
+      destination: '/download',
+      permanent: false,
+    }));
+  },
   async headers() {
     return [
       {

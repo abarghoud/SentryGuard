@@ -36,9 +36,9 @@ export class AuthService {
   public async exchangeCodeForTokens(
     code: string,
     state: string
-  ): Promise<{ jwt: string; mobileRedirectUri?: string; userId: string }> {
+  ): Promise<{ jwt: string; userId: string }> {
     try {
-      const { tokens, profile, userLocale, mobileRedirectUri } =
+      const { tokens, profile, userLocale } =
         await this.oauthProvider.authenticateWithCode(code, state);
       const userId =
         await this.userRegistrationService.createOrUpdateUser(
@@ -54,7 +54,7 @@ export class AuthService {
       await this.userSessionService.createSession(userId, jwtData.token, jwtData.expiresAt);
       await this.userSessionService.enforceSessionLimits(userId);
 
-      return { jwt: jwtData.token, mobileRedirectUri, userId };
+      return { jwt: jwtData.token, userId };
     } catch (error: unknown) {
       if (
         error instanceof MissingPermissionsException ||

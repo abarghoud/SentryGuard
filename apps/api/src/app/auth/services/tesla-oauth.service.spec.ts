@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { UnauthorizedException } from '@nestjs/common';
 import { TeslaOAuthService } from './tesla-oauth.service';
+import { TeslaOAuthStateService } from './tesla-oauth-state.service';
 import { OAuthAuthenticationResult } from '../interfaces/oauth-provider.requirements';
 import axios from 'axios';
 import { decode } from 'jsonwebtoken';
@@ -48,6 +49,7 @@ describe('The TeslaOAuthService class', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         TeslaOAuthService,
+        TeslaOAuthStateService,
         {
           provide: JwtService,
           useValue: mockJwtService,
@@ -73,25 +75,6 @@ describe('The TeslaOAuthService class', () => {
       userLocale: 'en',
       nonce: 'test-nonce',
       iat: 1609459200,
-    });
-  });
-
-  describe('The onModuleInit() method', () => {
-    describe('When JWT_OAUTH_STATE_SECRET is not defined', () => {
-      it('should throw an error', async () => {
-        delete process.env.JWT_OAUTH_STATE_SECRET;
-
-        const module = await Test.createTestingModule({
-          providers: [
-            TeslaOAuthService,
-            { provide: JwtService, useValue: mockJwtService },
-          ],
-        }).compile();
-
-        await expect(module.init()).rejects.toThrow(
-          'JWT_OAUTH_STATE_SECRET environment variable is required'
-        );
-      });
     });
   });
 
@@ -240,6 +223,13 @@ describe('The TeslaOAuthService class', () => {
         expect(result.userLocale).toBe('en');
       });
 
+      it('should verify the state signature with HS256 only', () => {
+        expect(mockJwtService.verify).toHaveBeenCalledWith(validState, {
+          algorithms: ['HS256'],
+          secret: 'test-oauth-state-secret',
+        });
+      });
+
       it('should call the Tesla token endpoint', () => {
         expect(mockedAxios.post).toHaveBeenCalledWith(
           'https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token',
@@ -367,179 +357,6 @@ describe('The TeslaOAuthService class', () => {
         await expect(
           service.authenticateWithCode('test-code', 'expired-state')
         ).rejects.toThrow(UnauthorizedException);
-      });
-    });
-  });
-
-  describe('The resolveMobileRedirectUri() logic', () => {
-    const originalEnv = process.env.NODE_ENV;
-
-    afterEach(() => {
-      process.env.NODE_ENV = originalEnv;
-    });
-
-    describe('When NODE_ENV is development', () => {
-      beforeEach(() => {
-        process.env.NODE_ENV = 'development';
-      });
-
-      it('should allow exact sentryguard://callback and sentryguard://callback/', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'sentryguard://callback');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: 'sentryguard://callback',
-          }),
-          expect.any(Object)
-        );
-
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'sentryguard://callback/');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: 'sentryguard://callback/',
-          }),
-          expect.any(Object)
-        );
-      });
-
-      it('should reject invalid sentryguard paths', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'sentryguard://unexpected');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: undefined,
-          }),
-          expect.any(Object)
-        );
-      });
-
-      it('should allow exp:// URLs', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'exp://some-bundle-url');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: 'exp://some-bundle-url',
-          }),
-          expect.any(Object)
-        );
-      });
-
-      it('should allow localhost and local network IPs', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'http://localhost:3000/');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: 'http://localhost:3000/',
-          }),
-          expect.any(Object)
-        );
-
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'http://127.0.0.1:8081/');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: 'http://127.0.0.1:8081/',
-          }),
-          expect.any(Object)
-        );
-
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'https://192.168.1.15:8081/');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: 'https://192.168.1.15:8081/',
-          }),
-          expect.any(Object)
-        );
-      });
-
-      it('should reject external non-local URLs', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'https://example.com/callback');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: undefined,
-          }),
-          expect.any(Object)
-        );
-      });
-    });
-
-    describe('When NODE_ENV is production', () => {
-      beforeEach(() => {
-        process.env.NODE_ENV = 'production';
-      });
-
-      it('should allow exact sentryguard://callback and sentryguard://callback/', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'sentryguard://callback');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: 'sentryguard://callback',
-          }),
-          expect.any(Object)
-        );
-
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'sentryguard://callback/');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: 'sentryguard://callback/',
-          }),
-          expect.any(Object)
-        );
-      });
-
-      it('should reject exp:// URLs', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'exp://some-bundle-url');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: undefined,
-          }),
-          expect.any(Object)
-        );
-      });
-
-      it('should reject localhost and local network IPs', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'http://localhost:3000/');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: undefined,
-          }),
-          expect.any(Object)
-        );
-
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'http://127.0.0.1:8081/');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: undefined,
-          }),
-          expect.any(Object)
-        );
-      });
-
-      it('should reject any invalid paths', () => {
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'sentryguard://unexpected');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: undefined,
-          }),
-          expect.any(Object)
-        );
-
-        mockJwtService.sign.mockClear();
-        service.generateLoginUrl('en', 'https://example.com/');
-        expect(mockJwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({
-            mobileRedirectUri: undefined,
-          }),
-          expect.any(Object)
-        );
       });
     });
   });

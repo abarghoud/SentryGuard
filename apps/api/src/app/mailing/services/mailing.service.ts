@@ -79,12 +79,16 @@ export class MailingService {
       return;
     }
 
-    const reconnectUrl = process.env.WEBAPP_URL || 'https://sentryguard.org';
-
     await this.emailService.sendTemplateEmail(to, templateKey, {
       name: variables.name,
-      reconnectUrl,
+      reconnectUrl: this.buildAppDownloadUrl(),
       discordUrl: process.env.DISCORD_INVITE_URL || '',
     });
+  }
+
+  private buildAppDownloadUrl(): string {
+    const webappUrl = (process.env.WEBAPP_URL || 'https://sentryguard.org').replace(/\/+$/, '');
+
+    return `${webappUrl}/download`;
   }
 }

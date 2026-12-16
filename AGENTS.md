@@ -31,10 +31,10 @@ Nx monorepo — Tesla vehicle monitoring with Telegram + mobile-push alerts and 
 | Project | Framework | Port | Test runner |
 |---------|-----------|------|-------------|
 | `apps/api` | NestJS + TypeORM + PostgreSQL | 3001 | Jest (node env) |
-| `apps/webapp` | Next.js 16 (App Router, SSR) | 3000 | Jest (jsdom env) |
+| `apps/webapp` | Next.js 16 (App Router, SSR) — public marketing site, no login or dashboard | 3000 | Jest (jsdom env) |
 | `apps/mobile` | Expo SDK 58 / React Native 0.88 (iOS, Android, Expo Web) | 8081 / 3002 | Jest (node env) |
 | `libs/beta/domain` | `@sentryguard/beta-domain` — Tesla scopes + error codes | — | Jest |
-| `libs/telegram/domain` | `@sentryguard/telegram-domain` — Telegram-linking use-cases (web + mobile) | — | Jest |
+| `libs/telegram/domain` | `@sentryguard/telegram-domain` — Telegram-linking use-cases (mobile) | — | Jest |
 | `libs/vehicles/domain` | `@sentryguard/vehicles-domain` — vehicle rules (break-in detection settings, mobile) | — | Jest |
 
 Infra images: `fleet-telemetry/` (Tesla telemetry TLS ingest → Kafka) and `vehicle-command-proxy/` (signs Tesla commands). Lib resolution uses Yarn workspaces + TS `customConditions` (no `paths` in `tsconfig.base.json`).
@@ -102,7 +102,7 @@ Kafka must be running before `npx nx serve api` for telemetry features to work. 
 - Copy `apps/api/.env.example` → `apps/api/.env`
 - Requires PostgreSQL running (see `DATABASE_*` vars)
 - Key secrets: `ENCRYPTION_KEY` (min 32 chars), `JWT_SECRET`, `TESLA_CLIENT_*`, `TELEGRAM_BOT_TOKEN`
-- Webapp: `NEXT_PUBLIC_API_URL` etc. served at **runtime** via `/api/runtime-config`. Mobile: `EXPO_PUBLIC_API_URL` in `apps/mobile/.env.local`. Self-host: `.env.selfhost.example`
+- Webapp: `NEXT_PUBLIC_API_URL` (server-side supporters fetch), store URLs, Rollbar token served at **runtime** via `/api/runtime-config`. Mobile: `EXPO_PUBLIC_API_URL` in `apps/mobile/.env.local`. Self-host: `.env.selfhost.example`
 
 ## API Source Structure
 
@@ -136,20 +136,20 @@ apps/api/src/
 
 ```
 apps/webapp/src/
-├── app/           # App Router: public [locale]/ pages (SSR) + flat client flow (callback, consent, onboarding, dashboard)
-├── features/      # Clean architecture per domain: domain / data / presentation / di.ts
-├── core/          # api client (runtime URL via /api/runtime-config), i18n, query provider, security (CSP)
+├── app/           # App Router: public [locale]/ pages (landing, faq, supporters, legal) + /download
+├── core/          # i18n, FAQ data, legal content, supporters fetch, runtime config (Rollbar), security (CSP)
 ├── components/    # React components (Tailwind CSS)
 ├── locales/       # en/fr common.json
-└── proxy.ts       # locale redirect middleware
+└── middleware.ts  # locale redirect + CSP
 ```
+The web dashboard and web login were removed in December 2026; their old paths redirect to `/download` (`next.config.js`). The browser never calls the API.
 
 ## Mobile Source Structure
 
 ```
 apps/mobile/src/
 ├── core/          # App.tsx, MobileShell, navigation, api client, theme, design system, i18n
-├── features/      # Same clean-architecture layout as webapp (domain/data/presentation/di.ts)
+├── features/      # Clean architecture per domain: domain / data / presentation / di.ts
 └── screens/       # Presentational screens; logic in use-*.ts hooks
 ```
 Not Expo Router — uses `@react-navigation` (bottom tabs: Dashboard / Alerts / Settings). Tesla OAuth via `expo-web-browser` + deep link `sentryguard://callback`; JWT in `expo-secure-store`. Push via `expo-notifications`; tapping an alert push opens the Tesla sentry camera view of the alerting vehicle, from the `EXPO_PUBLIC_TESLA_CAMERA_DEEP_LINK_TEMPLATE` template (kept out of the repo, empty = disabled). API URL = build-time `EXPO_PUBLIC_API_URL`. On large screens (iPad, tablets, foldables) every screen's scroll content spreads `readableContent` (`core/design/metrics.ts`), a centred column capped at 672 pt; new screens must do the same. Screens never test the device: `SplitPanes` (two panes or one column) and `useListDetail()` (the selected item: select in two panes, otherwise push or nothing) follow one rule, `useTwoPaneLayout()`: on both sides of the fold of a half-open iPhone Duo (`useVerticalFold()`, local module `modules/fold-division/` + `expo-hinge`), otherwise from 768 pt wide (iPad, flat Duo held sideways) as two equal halves. Used by Dashboard list | detail, Alerts list | selected alert, Supporters introduction | donors, Settings list | About, or Telegram / account deletion once tapped. A horizontal fold is ignored on purpose, and other screens run across a half-open fold. Phones stay in portrait (`orientation: "portrait"`), tablets rotate: iPad through its plist key, Android 16+ by ignoring the lock on 600 dp+ screens, older Android tablets through `useLargeScreenRotation()` (`expo-screen-orientation`, Android-only hook and autolinking, unlocks when the window's smallest side is 600 or more). Dialogs use `CenteredDialog` (`core/ui/`), which scrolls when taller than the screen.
@@ -164,8 +164,9 @@ Not Expo Router — uses `@react-navigation` (bottom tabs: Dashboard / Alerts / 
 - **Offensive response**: on a confirmed break-in, `AlertsOffensiveResponseService` → `TeslaVehicleCommandService` sends `honk_horn`/`remote_boombox` through the vehicle-command proxy (`TESLA_API_BASE_URL`), gated on the `vehicle_cmds` scope.
 - **Rate limiting**: All throttle values centralized in `apps/api/src/config/throttle.config.ts`. Use named `ThrottleOptions` methods — never hardcode numbers.
 - **Token storage**: Tesla OAuth tokens stored **encrypted** in `apps/api/src/common/utils/crypto.util.ts` (AES-256-GCM; legacy AES-256-CBC tokens transparently migrated on next refresh via fallback `decrypt`). *(There is no `token-encryption.service.ts`.)*
+- **Login**: Tesla OAuth for the mobile app only. `GET /callback/auth` reads the app redirect URI from the signed state and returns `#token=` or `?error=<LoginCallbackError>`; a state without one goes to `${WEBAPP_URL}/download` without exchanging the code.
 - **Auth sessions**: server-side JWT sessions (`UserSessionService`, SHA-256 hash, max 5/user); token refresh on a cron with a Postgres advisory `DistributedLockService`.
-- **Clean architecture (frontends)**: web + mobile both use `features/<domain>/{domain,data,presentation,di.ts}` + TanStack Query + a hand-rolled `ApiClient`. `@sentryguard/telegram-domain` is shared between them; `@sentryguard/vehicles-domain` is used by mobile only.
+- **Clean architecture (mobile)**: `features/<domain>/{domain,data,presentation,di.ts}` + TanStack Query + a hand-rolled `ApiClient`. `@sentryguard/telegram-domain` and `@sentryguard/vehicles-domain` are used by the mobile app.
 - **Cloudflare**: `CloudflareThrottlerGuard` extracts real IPs from `CF-Connecting-IP` in production (X-Forwarded-For and X-Real-IP are ignored in production to prevent spoofing). In development all standard proxy headers are considered.
 - **i18n**: web + API use i18next, mobile uses react-i18next. Extract with `npx nx extract-i18n api` / `npx nx extract-i18n webapp`.
 

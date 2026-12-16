@@ -13,7 +13,6 @@ export interface OAuthTokensResponse {
 }
 
 export interface OAuthAuthenticationResult {
-  mobileRedirectUri?: string;
   tokens: OAuthTokensResponse;
   profile: OAuthUserProfile;
   userLocale: 'en' | 'fr';
@@ -30,4 +29,5 @@ export interface OAuthProviderRequirements {
     code: string,
     state: string
   ): Promise<OAuthAuthenticationResult>;
+  findMobileRedirectUri(state: string): string | undefined;
 }
