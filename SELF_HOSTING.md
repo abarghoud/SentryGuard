@@ -691,6 +691,11 @@ You can use the official SentryGuard mobile app from the [App Store or Google Pl
 5. Tap **Save**.
 6. Tap **Tesla Login**. The OAuth flow and all subsequent telemetry/command requests will now communicate directly with your self-hosted backend.
 
+**Push notifications** need no setup: the app registers its push token with your API, which sends the alerts
+through Expo's push service for the official app, with no key and no Apple, Google or Expo account on your side.
+They depend on the official app's Expo project, and the alert texts go through Expo's servers. Telegram alerts
+do not depend on it.
+
 ---
 
 ## 10. Environment Variables Reference
