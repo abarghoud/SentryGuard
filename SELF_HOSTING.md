@@ -737,6 +737,8 @@ You can use the official SentryGuard mobile app from the [App Store or Google Pl
 | `WEBAPP_PORT`                          | `3020`                                        | Host port for webapp                             |
 | `FLEET_TELEMETRY_PORT`                 | `11111`                                       | Host port for fleet-telemetry                    |
 | `TESLA_KEY_NAME`                       | `sentryguard`                                 | Name for the virtual key registration            |
+| `NEXT_PUBLIC_APP_STORE_URL`            | The official SentryGuard app                  | App Store link shown by the website and `/download` |
+| `NEXT_PUBLIC_GOOGLE_PLAY_URL`          | The official SentryGuard app                  | Google Play link shown by the website and `/download` |
 | `SENTRY_MODE_INTERVAL_SECONDS`         | `30`                                          | Sentry mode telemetry interval                   |
 | `BREAK_IN_MONITORING_INTERVAL_SECONDS` | `30`                                          | Break-in monitoring interval                     |
 | `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS`   | `300`                                         | Older `Aware` events are summarised instead of alerted one by one |
