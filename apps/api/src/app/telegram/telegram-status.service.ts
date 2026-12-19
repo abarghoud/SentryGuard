@@ -101,8 +101,29 @@ export class TelegramStatusService implements OnModuleInit {
   private buildVehicleLine(vehicle: Vehicle, lng: 'en' | 'fr'): string {
     const name = vehicle.display_name || vehicle.vin;
     const telemetryKey = vehicle.sentry_mode_monitoring_enabled ? 'configStatusTelemetryActive' : 'configStatusTelemetryInactive';
+    const vehicleLine = `• ${name} — ${i18n.t(telemetryKey, { lng })}`;
+    const quietLocationsLine = this.buildQuietLocationsLine(vehicle, lng);
 
-    return `• ${name} — ${i18n.t(telemetryKey, { lng })}`;
+    return quietLocationsLine ? `${vehicleLine}\n${quietLocationsLine}` : vehicleLine;
+  }
+
+  private buildQuietLocationsLine(vehicle: Vehicle, lng: 'en' | 'fr'): string | null {
+    const places = this.listQuietPlaces(vehicle, lng);
+
+    if (places.length === 0) {
+      return null;
+    }
+
+    const key = vehicle.quiet_includes_break_in ? 'configStatusQuietLocationsWithBreakIn' : 'configStatusQuietLocations';
+    return `   ${i18n.t(key, { lng, places: places.join(', ') })}`;
+  }
+
+  private listQuietPlaces(vehicle: Vehicle, lng: 'en' | 'fr'): string[] {
+    return [
+      vehicle.quiet_at_home ? i18n.t('configStatusQuietHome', { lng }) : null,
+      vehicle.quiet_at_work ? i18n.t('configStatusQuietWork', { lng }) : null,
+      vehicle.quiet_at_favorites ? i18n.t('configStatusQuietFavorites', { lng }) : null,
+    ].filter((place): place is string => place !== null);
   }
 
   private async safeReply(ctx: Context, message: string, options?: TelegramMessageOptions): Promise<void> {

@@ -10,15 +10,18 @@ import { Vehicle } from '../../entities/vehicle.entity';
 import { User } from '../../entities/user.entity';
 import { AuthModule } from '../auth/auth.module';
 import { ConsentModule } from '../consent/consent.module';
+import { VehicleLocationModule } from '../alerts/quiet-locations/vehicle-location.module';
+import { LocationFieldsTelemetryPatcher } from './location-fields-telemetry-patcher.service';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Vehicle, User]),
     AuthModule,
     ConsentModule,
+    VehicleLocationModule,
   ],
   controllers: [TelemetryConfigController, BreakInMonitoringController],
-  providers: [TelemetryConfigService, SentryModeConfigService, BreakInMonitoringConfigService, TeslaVehicleCommandService],
-  exports: [TelemetryConfigService, SentryModeConfigService, BreakInMonitoringConfigService, TeslaVehicleCommandService],
+  providers: [TelemetryConfigService, SentryModeConfigService, BreakInMonitoringConfigService, TeslaVehicleCommandService, LocationFieldsTelemetryPatcher],
+  exports: [TelemetryConfigService, SentryModeConfigService, BreakInMonitoringConfigService, TeslaVehicleCommandService, LocationFieldsTelemetryPatcher],
 })
 export class TelemetryModule {}

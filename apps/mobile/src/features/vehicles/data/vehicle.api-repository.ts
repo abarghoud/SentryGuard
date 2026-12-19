@@ -1,5 +1,5 @@
 import { ApiClientRequirements } from '../../../core/api/api-client';
-import { BreakInDetection, OffensiveResponse, Vehicle, VehicleActionResponse } from '../domain/entities';
+import { BreakInDetection, OffensiveResponse, QuietLocations, Vehicle, VehicleActionResponse } from '../domain/entities';
 import { VehicleRepositoryRequirements } from '../domain/vehicle.repository.requirements';
 
 export class VehicleApiRepository implements VehicleRepositoryRequirements {
@@ -61,6 +61,13 @@ export class VehicleApiRepository implements VehicleRepositoryRequirements {
           ? { break_in_auto_sentry_mode_enabled: payload.autoSentryEnabled }
           : {}),
       }),
+      method: 'PATCH',
+    });
+  }
+
+  public async updateQuietLocations(vin: string, quietLocations: QuietLocations): Promise<VehicleActionResponse> {
+    return this.client.request<VehicleActionResponse>(`/vehicles/${vin}/quiet-locations`, {
+      body: JSON.stringify(quietLocations),
       method: 'PATCH',
     });
   }

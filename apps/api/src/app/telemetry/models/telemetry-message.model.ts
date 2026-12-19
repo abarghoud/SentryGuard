@@ -1,5 +1,6 @@
 import { IsArray, IsString, IsBoolean, IsOptional, ValidateNested, IsEnum, IsDateString, ArrayMinSize, IsObject, Matches } from 'class-validator';
 import { Type } from 'class-transformer';
+import { QUIET_PLACE_TELEMETRY_FIELDS } from '../../alerts/quiet-locations/quiet-place.util';
 
 export enum SentryModeState {
   Off = 'SentryModeStateOff',
@@ -103,7 +104,14 @@ export class TelemetryMessage {
   }
 
   validateContainsAnyMonitoredField(): boolean {
-    const monitoredKeys = new Set(['SentryMode', 'CenterDisplay', 'ChargePortLatch', 'Locked', 'DoorState']);
+    const monitoredKeys = new Set([
+      'SentryMode',
+      'CenterDisplay',
+      'ChargePortLatch',
+      'Locked',
+      'DoorState',
+      ...Object.values(QUIET_PLACE_TELEMETRY_FIELDS),
+    ]);
     return this.data.some(datum => monitoredKeys.has(datum.key));
   }
 
@@ -137,6 +145,19 @@ export class TelemetryMessage {
     if (stringValue !== undefined && stringValue !== null && stringValue in STRING_TO_SENTRY_MODE_MAP) {
       return STRING_TO_SENTRY_MODE_MAP[stringValue];
     }
+
+    return null;
+  }
+
+  getBooleanValue(key: string): boolean | null {
+    const datum = this.data.find(d => d.key === key);
+    if (!datum) return null;
+
+    const { booleanValue, stringValue } = datum.value;
+
+    if (typeof booleanValue === 'boolean') return booleanValue;
+    if (stringValue === 'true') return true;
+    if (stringValue === 'false') return false;
 
     return null;
   }

@@ -12,7 +12,7 @@ jest.mock('../../core/theme-storage', () => ({
 import { Alert } from 'react-native';
 
 import { lightColors } from '../../core/theme';
-import { AlertEvent, AlertEventSeverity, AlertEventType } from '../../features/alerts/domain/entities';
+import { AlertEvent, AlertEventSeverity, AlertEventType, AlertSuppressionReason } from '../../features/alerts/domain/entities';
 import {
   AlertFilter,
   confirmClearAlerts,
@@ -20,6 +20,7 @@ import {
   filterAlerts,
   formatAlertDateTime,
   isAlertUnread,
+  isSuppressedByQuietLocation,
   resolveAlertIcon,
   resolveAlertMessageKey,
   resolveAlertTitleKey,
@@ -172,6 +173,28 @@ describe('The isAlertUnread() function', () => {
       expect(isAlertUnread(alert, alert.created_at)).toBe(false);
     });
   });
+
+  describe('When the alert was not sent because the car was at a quiet location', () => {
+    it('should never mark the alert as unread', () => {
+      expect(isAlertUnread({ ...alert, suppression_reason: AlertSuppressionReason.QuietLocation }, null)).toBe(false);
+    });
+  });
+});
+
+describe('The isSuppressedByQuietLocation() function', () => {
+  const alert = createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning);
+
+  describe('When the alert was not sent because the car was at a quiet location', () => {
+    it('should return true', () => {
+      expect(isSuppressedByQuietLocation({ ...alert, suppression_reason: AlertSuppressionReason.QuietLocation })).toBe(true);
+    });
+  });
+
+  describe('When the alert has no suppression reason', () => {
+    it('should return false', () => {
+      expect(isSuppressedByQuietLocation({ ...alert, suppression_reason: null })).toBe(false);
+    });
+  });
 });
 
 describe('The countUnreadAlerts() function', () => {
@@ -181,6 +204,18 @@ describe('The countUnreadAlerts() function', () => {
       const unreadAlert = createAlert(AlertEventType.BreakIn, AlertEventSeverity.Critical);
 
       expect(countUnreadAlerts([readAlert, unreadAlert], '2026-06-09T12:00:00.000Z')).toBe(1);
+    });
+  });
+
+  describe('When an unread alert was not sent because the car was at a quiet location', () => {
+    it('should not count it', () => {
+      const quietAlert = {
+        ...createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning),
+        suppression_reason: AlertSuppressionReason.QuietLocation,
+      };
+      const unreadAlert = createAlert(AlertEventType.BreakIn, AlertEventSeverity.Critical);
+
+      expect(countUnreadAlerts([quietAlert, unreadAlert], '2026-06-09T12:00:00.000Z')).toBe(1);
     });
   });
 });

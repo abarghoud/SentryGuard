@@ -1,5 +1,6 @@
 import { AlertEventSeverity, AlertEventType } from '../../../entities/alert-event.entity';
 import { TelemetryMessage } from '../../telemetry/models/telemetry-message.model';
+import { AlertSuppressionReason } from '../enums/alert-suppression-reason.enum';
 import { ChannelOutcomeStatus } from './channel-outcome-status.enum';
 
 export interface AlertDispatchConfig {
@@ -10,6 +11,14 @@ export interface AlertDispatchConfig {
   reactionDelayMs?: number;
   severity: AlertEventSeverity;
   type: AlertEventType;
+}
+
+export interface RecordedAlert {
+  alertEventId: string;
+  detectedAt: Date;
+  isMuted: boolean;
+  suppressionReason: AlertSuppressionReason | null;
+  userId: string;
 }
 
 export interface ChannelOutcome {

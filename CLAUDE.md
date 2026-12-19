@@ -27,7 +27,7 @@ SentryGuard is a real-time Tesla vehicle monitoring and security alert system bu
 | `apps/mobile` | iOS / Android / Expo Web client | Expo SDK 58 + React Native 0.88 + React Navigation | Jest (node) |
 | `libs/beta/domain` | `@sentryguard/beta-domain` — Tesla scopes + error-code enums | Pure TS | Jest |
 | `libs/telegram/domain` | `@sentryguard/telegram-domain` — Telegram-linking use-cases used by the mobile app | Pure TS | Jest |
-| `libs/vehicles/domain` | `@sentryguard/vehicles-domain` — vehicle rules used by the mobile app (break-in detection settings) | Pure TS | Jest |
+| `libs/vehicles/domain` | `@sentryguard/vehicles-domain` — vehicle rules used by the mobile app (break-in detection settings, quiet locations) | Pure TS | Jest |
 | `fleet-telemetry/` | Dockerized Tesla Fleet Telemetry server (TLS ingest → Kafka) | Go + Docker | — |
 | `vehicle-command-proxy/` | Dockerized Tesla vehicle-command HTTP proxy (signs commands) | Go + Docker | — |
 
@@ -160,7 +160,7 @@ The system uses `CloudflareThrottlerGuard` (`apps/api/src/common/guards/`), regi
 3. **KafkaService** (`apps/api/src/app/messaging/kafka/kafka.service.ts`) → consumes batches (concurrency-limited); providers are wired in `app.module.ts`, not a dedicated module
 4. **TelemetryMessageHandlerService** (`apps/api/src/app/telemetry/handlers/`) → `JSON.parse`s the payload and validates with **class-validator** via `TelemetryValidationService`, then fans out with `Promise.allSettled`
 5. **SentryAlertHandlerService** / **BreakInAlertHandlerService** (`apps/api/src/app/alerts/`) → interpret events (an `Aware` older than 5 min is held back for a summary — see Late Sentry Events below; break-in waits a per-vehicle reaction delay and suppresses false positives via `BreakInEventTrackerService` — see Break-in Detection below)
-6. **VehicleAlertNotifierService** (`apps/api/src/app/alerts/common/`) → central fan-out: persists `AlertEvent`s, notifies each user over **Telegram + mobile push**, and triggers the offensive response
+6. **VehicleAlertNotifierService** (`apps/api/src/app/alerts/common/`) → central fan-out: persists `AlertEvent`s (per-owner mute and quiet-location pause decided by `UserAlertRecorder`), notifies each user over **Telegram + mobile push**, and triggers the offensive response
 
 > ⚠️ The payload is **JSON at the API layer, not Protobuf** — protobuf decoding happens upstream in the fleet-telemetry server. (`@types/google-protobuf` is a leftover dependency.)
 
@@ -181,6 +181,13 @@ Devices register through `NotificationsController` (`POST/DELETE /notifications/
 - `SentryAlertHandlerService` asks `LateSentryBacklog.deferIfLate()` first. An `Aware` whose `createdAt` is more than `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS` (300) old sends no real-time alert: it is stored in `late_sentry_detections` (`LateSentryDetection`, key `vin` + `detected_at`, so a replayed message counts once) through `LateSentryDetectionRepositoryRequirements`, logged `[SENTRY_ALERT_LATE]`. If it cannot be stored, the alert goes out at once (`[SENTRY_LATE_SUMMARY_ERROR]`). A vehicle whose clock runs behind is told apart from a backlog by `SentryAwarePaceTracker` (in memory, per instance): an old `Aware` that arrives as far after the previous one as the vehicle detected them (gap at least half the detected gap, lag changed by at most 30 s) is live, so it alerts at once (`[SENTRY_ALERT_LATE_LIVE]`); a backlog arrives within milliseconds or after a jump in lag. The first `Aware` seen for a vehicle (after a restart, for example) is treated as a backlog. Real-time `Aware` are never grouped (repeated `Aware` may be people around the car), and break-ins never go through this.
 - `LateSentrySummaryScheduler` runs every 15 s on every instance. `LateSentryBacklog.claimDueSummaries()` reads the rows no instance holds, picks in TypeScript (`late-sentry-summary.util.ts`) the vehicles that received no late `Aware` for `SENTRY_LATE_SUMMARY_SETTLE_SECONDS` (60) or have one waiting for `SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS` (600), and claims them: one `UPDATE` gives their rows a `claim_id` and a 5 min `claimed_until`, guarded by "not claimed, or claim expired", so two instances never send the same summary. The repository only uses the TypeORM `find` / `update` API, no raw SQL. Every owner's notice is queued, or none is: the owners and their languages are read first and the queue must have room for all of them (`NotificationQueueService.hasRoomFor`), so a co-owner never gets a summary twice because another one failed. The rows are deleted once the notices have run (a notice failing while it runs is logged, not retried), freed for the next run when the queue has no room, and left to their claim when the owners or their languages cannot be read or the instance crashes, so another run sends them after 5 min. It claims nothing while the notification queue drains for shutdown.
 - `LateSentrySummaryNotifier` queues one notice per owner (`VehicleOwnerRepositoryRequirements`) on `NotificationQueueService`: a regular push (`NotificationsService.sendLateSentrySummaryPush`, default sound, skipped when muted) and Telegram (`TelegramService.sendLateSentrySummary`, retried on 429/5xx), e.g. « 112 événements Sentinelle, détectés entre 04:08 et 12:21 (heure de Paris), nous sont parvenus en retard. ». Times are Paris time (users have no time zone), with the day when it is not today. Logged `[SENTRY_LATE_SUMMARY]`. Each owner also gets one `AlertEvent` per summary (`AlertsService.recordAlreadyNotified`: type `sentry`, status `sent` so the sweep never resends it, `muted` when the owner is muted), so the Alerts tab keeps a trace. A summary is sent at least once: a crash after the notices but before the deletion sends it again.
+
+### Quiet Locations (alerts paused at home, work or a favorite)
+- Per user and vehicle, four settings on `Vehicle`: `quiet_at_home`, `quiet_at_work`, `quiet_at_favorites`, `quiet_includes_break_in`, set via `PATCH /vehicles/:vin/quiet-locations` (`app/quiet-locations/`, no `vehicle_cmds` scope needed) and shown in the mobile app only, through `@sentryguard/vehicles-domain`. `QuietPlace` (`alerts/enums/quiet-place.enum.ts`) names the three places everywhere: telemetry field, setting and stored flag (`quiet-place.util.ts`).
+- Tesla's `LocatedAtHome` / `LocatedAtWork` / `LocatedAtFavorite` (boolean, `vehicle_device_data` scope only, the places saved in the car's navigation) are streamed **only for the places an owner of the VIN switched on**. Every push of a telemetry configuration (`SentryModeConfigService`, `BreakInMonitoringConfigService`, `VehicleQuietLocationsConfigService`) goes through `LocationFieldsTelemetryPatcher`, which adds the union of the owners' places and deletes the others; nothing is pushed for a vehicle with no monitoring, and the location fields are removed with the last monitoring field. They are emitted on change only, so they are sent with `resend_interval_seconds` (`QUIET_LOCATION_RESEND_INTERVAL_SECONDS`, default 3600, firmware 2024.44.32+).
+- `VehicleLocationTracker` (a telemetry event handler, `alerts/quiet-locations/`) stores the last value per VIN and place in `vehicle_location_flags` (`VehicleLocationFlag`, through `VehicleLocationFlagRepositoryRequirements`), with the vehicle time it was observed at. There is no in-memory copy. A write is an insert-or-ignore followed by an update guarded on `observed_at`, so messages processed out of order or on two instances never bring an older value back. A flag older than `QUIET_LOCATION_MAX_AGE_HOURS` (24, counted from the alert's own `createdAt`) is unknown, a flag observed after the alert's own `createdAt` is unknown too (a late alarm is never judged by where the car is now), `LocationFieldsTelemetryPatcher` resets the flags of the places that are no longer streamed after each successful push (and every flag when a monitoring field is being added, since the vehicle then sends its current values again), and **unknown never pauses an alert**. A failure to read or write the flags is logged and the alert goes out.
+- The rule is `resolveQuietLocationSuppression()` (`quiet-location-suppression.util.ts`): Sentry alerts are paused at an enabled place; break-in alerts only when `quiet_includes_break_in` is on; a Panic (the vehicle alarm) is **never** paused, whatever the settings. `UserAlertRecorder` applies it per owner when the alert is recorded: a paused alert is stored through `AlertsService.recordSuppressed` (`suppression_reason = 'quiet_location'`, status `sent`, so it is never queued and the sweep never sends it) and logged `[QUIET_LOCATION]`; the other owners are notified as usual. `BreakInDetectionGroupResolver` removes the owners whose break-in alert is paused from a counter-measure group when its counter-measures are due (not when the `Lock` arrives, so a location sent in the same burst is taken into account), so their horn and auto-Sentry do not go off either. Late Sentry summaries are not paused.
+- The history keeps the 50 latest delivered alerts and the 50 latest paused ones separately (`AlertsService`), so a busy quiet place never pushes delivered alerts out. The mobile app shows a paused alert with a "Quiet location" badge and never counts it as unread.
 
 ### Sentry Panic (vehicle alarm)
 - `SentryModeState.Panic` is the alarm going off: Sentry Mode sounds the alarm and flashes the headlights when it detects a threat or strong jerky movement (towing, shaking). `SentryAlertHandlerService` dispatches it at once as a critical alert of type `panic` (`AlertEventType.Panic`, migration `1792000000000`; `SENTRY_PANIC_ALERT` and `SENTRY_PANIC_LATENCY` in the logs) with its own texts ("Alarme déclenchée", `TelegramService.sendPanicAlert`). Otherwise it is handled like a break-in: critical push channel, the vehicle's break-in sound, Telegram `Critical` priority, and the break-in mute rules (the push ignores a mute, Telegram applies it). A Panic that arrives late (more than `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS` old and not at the vehicle's live pace, the same rule as an `Aware`, through `LateSentryBacklog.assessLateness`) goes out at once as a regular `warning` instead (`SENTRY_LATE_PANIC_ALERT`): no critical channel, no Do Not Disturb bypass, not pushed to devices set to critical alerts only. It is dated with the vehicle's `createdAt` (`AlertDispatchConfig.detectedAt`), so its texts say how long ago the alarm went off; other alerts are dated when the API records them, so only a delivery delay shows there. A Panic is never held back for the late summary and triggers no counter-measure. The mobile app labels the history by type (`alerts.event.panic.*`): versions released before this change show the raw key for these alerts.
@@ -217,27 +224,29 @@ Devices register through `NotificationsController` (`POST/DELETE /notifications/
 
 ### Database Entity Relationships
 
-There are **13 entities** in `apps/api/src/entities/`, centered on `User`:
+There are **14 entities** in `apps/api/src/entities/`, centered on `User`:
 ```
 User (1) ──< (N) Vehicle, UserConsent, UserSession, PushDeviceToken, AlertEvent
 User (1) ──< (1) TelegramConfig, NotificationPreferences
 FeatureAnnouncement (N) >──< (N) User   (via UserDismissedAnnouncement)
 Waitlist, Supporter (standalone)
 LateSentryDetection (standalone, one row per late Aware until its summary is sent, with the claim of the run sending it)
+VehicleLocationFlag (standalone, last LocatedAt* value per VIN and place, for quiet locations)
 ```
 
 Key entities:
 - `user.entity.ts` - User profile + encrypted Tesla tokens
-- `vehicle.entity.ts` - Vehicle details + telemetry config + `break_in_offensive_response` + break-in detection settings
+- `vehicle.entity.ts` - Vehicle details + telemetry config + `break_in_offensive_response` + break-in detection settings + quiet location settings
 - `telegram-config.entity.ts` - Telegram chat IDs + link tokens + mute status
 - `user-consent.entity.ts` - User consent tracking
 - `user-session.entity.ts` - Hashed JWT sessions (max 5/user)
 - `push-device-token.entity.ts` - Expo push tokens + per-device flags
 - `notification-preferences.entity.ts` - Global `telegram_enabled` per user
-- `alert-event.entity.ts` - Persisted alert history (type/severity enums)
+- `alert-event.entity.ts` - Persisted alert history (type/severity enums, `suppression_reason` for alerts paused by a quiet location)
 - `feature-announcement.entity.ts` / `user-dismissed-announcement.entity.ts` - In-app announcements
 - `waitlist.entity.ts` - Pre-launch waitlist
 - `late-sentry-detection.entity.ts` - Late `Aware` waiting for their per-vehicle summary
+- `vehicle-location-flag.entity.ts` - Last-known home / work / favorite flag per VIN (quiet locations)
 
 ### Marketing Site (Next.js App Router)
 - **The webapp is a public marketing site only.** The web dashboard and the web login were removed in December 2026: users sign in, configure and manage SentryGuard in the mobile app. Do not add authenticated pages or browser calls to the API here
@@ -260,7 +269,7 @@ features/<domain>/
 - **State**: TanStack React Query v5 is the only server-state layer; query keys are per-feature; mutations invalidate their own key
 - **Demo mode**: a `'demo-token'` swaps real repositories for mock ones (`Dynamic*Repository` in each `di.ts`)
 - `libs/telegram/domain` (`@sentryguard/telegram-domain`) holds the Telegram-linking use-cases the mobile app applies
-- `libs/vehicles/domain` (`@sentryguard/vehicles-domain`) holds vehicle rules the mobile app applies (break-in sensitivity, reaction delays, defaults)
+- `libs/vehicles/domain` (`@sentryguard/vehicles-domain`) holds vehicle rules the mobile app applies (break-in sensitivity, reaction delays, defaults, quiet-location mapping and break-in extension lock)
 
 ### Mobile App Architecture (Expo / React Native)
 - **Not Expo Router.** Entry `index.js` → `src/core/App.tsx`. Nav tree: `MobileShell.tsx` (gates on session/consent/onboarding) → `MainScreen.tsx` (bottom tabs: Dashboard / Alerts / Settings)
@@ -286,6 +295,7 @@ Critical environment variables:
 - **Kafka**: `KAFKA_BROKERS`, `KAFKA_TOPIC` (code default `TeslaLogger_V`; self-host uses `FleetTelemetry_V`)
 - **Rate Limiting**: See `apps/api/.env.example` for all `THROTTLE_*` variables
 - **Late Sentry summary / Telegram pacing**: `SENTRY_ALERT_MAX_EVENT_AGE_SECONDS`, `SENTRY_LATE_SUMMARY_SETTLE_SECONDS`, `SENTRY_LATE_SUMMARY_MAX_WAIT_SECONDS`, `TELEGRAM_CHAT_MIN_INTERVAL_MS`, `TELEGRAM_CHAT_MAX_WAIT_MS`, `TELEGRAM_STALLED_RETRY_DELAY_MS` (see Late Sentry Events and Notification Channels)
+- **Quiet locations**: `QUIET_LOCATION_MAX_AGE_HOURS` (default 24), `QUIET_LOCATION_RESEND_INTERVAL_SECONDS` (default 3600, keep it well below the max age) (see Quiet Locations)
 
 ### WebApp (.env)
 - Vars: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_API_URL` (server-side supporters fetch), `NEXT_PUBLIC_APP_STORE_URL`, `NEXT_PUBLIC_GOOGLE_PLAY_URL`, `NEXT_PUBLIC_ROLLBAR_CLIENT_TOKEN` (served at runtime by `/api/runtime-config`), `ROLLBAR_SERVER_TOKEN`, `NEXT_PUBLIC_CRISP_WEBSITE_ID`

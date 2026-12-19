@@ -10,6 +10,7 @@ import { AppText, Icon, Surface } from '../../../core/ui';
 import { AlertEvent } from '../../../features/alerts/domain/entities';
 import {
   formatAlertDate,
+  isSuppressedByQuietLocation,
   resolveAlertIcon,
   resolveAlertMessageKey,
   resolveAlertTitleKey,
@@ -57,6 +58,18 @@ export function AlertCard({ alert, isSelected = false, isUnread, language, onDel
                 <Icon name="bell.slash.fill" size={10} color={colors.secondaryLabel} />
                 <AppText variant={TextVariant.Caption2} color={colors.secondaryLabel}>
                   {t('alerts.muted')}
+                </AppText>
+              </View>
+            ) : null}
+            {isSuppressedByQuietLocation(alert) ? (
+              <View
+                accessible
+                accessibilityLabel={t('alerts.quietLocation')}
+                style={[styles.mutedBadge, { backgroundColor: colors.secondaryFill }]}
+              >
+                <Icon name="moon.fill" size={10} color={colors.secondaryLabel} />
+                <AppText variant={TextVariant.Caption2} color={colors.secondaryLabel}>
+                  {t('alerts.quietLocation')}
                 </AppText>
               </View>
             ) : null}

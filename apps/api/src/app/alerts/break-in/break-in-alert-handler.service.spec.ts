@@ -8,6 +8,11 @@ import {
   VehicleBreakInDetectionSettingsService,
 } from './vehicle-break-in-detection-settings.service';
 import { CounterMeasureNotifierService } from './counter-measure-notifier.service';
+import { BreakInDetectionGroupResolver } from './break-in-detection-group-resolver.service';
+import { QuietPlace } from '../enums/quiet-place.enum';
+import { VehicleLocationFlagRepositoryRequirements } from '../interfaces/vehicle-location-flag-repository.requirements';
+import { QuietLocationAlertFilter } from '../quiet-locations/quiet-location-alert-filter.service';
+import { VehicleLocationTracker } from '../quiet-locations/vehicle-location-tracker.service';
 import { VehicleAlertNotifierService } from '../common/vehicle-alert-notifier.service';
 import { AlertsOffensiveResponseService } from '../../offensive-response/alerts-offensive-response.service';
 import { AlertsAutoSentryService } from '../../offensive-response/alerts-auto-sentry.service';
@@ -25,6 +30,10 @@ describe('The BreakInAlertHandlerService class', () => {
     break_in_auto_sentry_mode_enabled: true,
     break_in_offensive_response: OffensiveResponse.HONK,
     display_name: 'My Tesla',
+    quiet_at_favorites: false,
+    quiet_at_home: false,
+    quiet_at_work: false,
+    quiet_includes_break_in: false,
     userId: 'user-1',
     vin: fakeVin,
   };
@@ -49,6 +58,7 @@ describe('The BreakInAlertHandlerService class', () => {
   let mockDetectionSettingsService: MockProxy<VehicleBreakInDetectionSettingsService>;
   let mockCounterMeasureNotifier: MockProxy<CounterMeasureNotifierService>;
   let mockSentryModeStateTracker: MockProxy<SentryModeStateTrackerService>;
+  let mockVehicleLocationFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
 
   const buildMessage = (key: string, value: Partial<TelemetryValue>, offsetMs: number): TelemetryMessage => {
     const message = new TelemetryMessage();
@@ -89,13 +99,18 @@ describe('The BreakInAlertHandlerService class', () => {
     mockSentryModeStateTracker = mock<SentryModeStateTrackerService>();
     mockSentryModeStateTracker.isSentryModeActiveAt.mockReturnValue(false);
     mockSentryModeStateTracker.wasSentryModeActiveAt.mockReturnValue(false);
+    mockVehicleLocationFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
+    mockVehicleLocationFlagRepository.findByVin.mockResolvedValue([]);
 
     service = new BreakInAlertHandlerService(
       mockAlertNotifier,
       new BreakInEventTrackerService(),
       mockOffensiveResponseService,
       mockAutoSentryService,
-      mockDetectionSettingsService,
+      new BreakInDetectionGroupResolver(
+        mockDetectionSettingsService,
+        new QuietLocationAlertFilter(new VehicleLocationTracker(mockVehicleLocationFlagRepository))
+      ),
       mockCounterMeasureNotifier,
       mockSentryModeStateTracker
     );
@@ -664,6 +679,75 @@ describe('The BreakInAlertHandlerService class', () => {
 
       it('should not trigger the offensive response for the users who require repeated pulls', () => {
         expect(mockOffensiveResponseService.handleBreakInOffensiveResponse).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('When the vehicle is parked at a quiet location', () => {
+    const quietVehicle: BreakInDetectionVehicle = { ...fakeVehicle, quiet_at_home: true, quiet_includes_break_in: true };
+    const handleLockAtHome = async (groups: BreakInDetectionGroup[]): Promise<void> => {
+      mockDetectionSettingsService.findGroupsByVin.mockResolvedValue(groups);
+      mockVehicleLocationFlagRepository.findByVin.mockResolvedValue([
+        { isPresent: true, observedAt: new Date(fakeLockTime - 60_000), place: QuietPlace.Home },
+      ]);
+      await handleSequence([{ message: buildDisplayMessage('DisplayStateLock'), waitMs: 60_000 }]);
+    };
+
+    describe('When the only owner pauses break-ins there', () => {
+      beforeEach(async () => {
+        await handleLockAtHome([{ ...defaultGroup, vehicles: [quietVehicle] }]);
+      });
+
+      it('should not trigger the offensive response', () => {
+        expect(mockOffensiveResponseService.handleBreakInOffensiveResponse).not.toHaveBeenCalled();
+      });
+
+      it('should not turn Sentry Mode on', () => {
+        expect(mockAutoSentryService.handleBreakInAutoSentry).not.toHaveBeenCalled();
+      });
+
+      it('should still hand the break-in to the notifier, which records it as suppressed', () => {
+        expect(mockAlertNotifier.dispatch).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('When the owner keeps break-in alerts there', () => {
+      beforeEach(async () => {
+        await handleLockAtHome([{ ...defaultGroup, vehicles: [{ ...quietVehicle, quiet_includes_break_in: false }] }]);
+      });
+
+      it('should trigger the offensive response', () => {
+        expect(mockOffensiveResponseService.handleBreakInOffensiveResponse).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('When the location only reaches the API after the Lock, before the counter-measures are due', () => {
+      beforeEach(async () => {
+        mockDetectionSettingsService.findGroupsByVin.mockResolvedValue([{ ...defaultGroup, vehicles: [quietVehicle] }]);
+        await service.handle(buildDisplayMessage('DisplayStateLock'));
+        mockVehicleLocationFlagRepository.findByVin.mockResolvedValue([
+          { isPresent: true, observedAt: new Date(fakeLockTime - 1_000), place: QuietPlace.Home },
+        ]);
+        await jest.advanceTimersByTimeAsync(60_000);
+      });
+
+      it('should not trigger the offensive response', () => {
+        expect(mockOffensiveResponseService.handleBreakInOffensiveResponse).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When a co-owner with the same settings does not use quiet locations', () => {
+      beforeEach(async () => {
+        await handleLockAtHome([{ ...defaultGroup, vehicles: [quietVehicle, otherOwnerVehicle] }]);
+      });
+
+      it('should run the counter-measures for that co-owner only', () => {
+        expect(mockOffensiveResponseService.handleBreakInOffensiveResponse).toHaveBeenCalledWith(
+          fakeVin,
+          [otherOwnerVehicle],
+          new Date(fakeLockTime).toISOString(),
+          5_000
+        );
       });
     });
   });
