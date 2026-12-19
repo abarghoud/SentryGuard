@@ -1,7 +1,7 @@
 import * as Linking from 'expo-linking';
 
 import { virtualKeyStore } from '../../core/api';
-import { AlertEvent } from '../../features/alerts/domain/entities';
+import { AlertEvent, AlertSuppressionReason } from '../../features/alerts/domain/entities';
 import { Vehicle } from '../../features/vehicles/domain/entities';
 
 export type TranslationFunction = (key: string, options?: Record<string, unknown>) => string;
@@ -114,6 +114,13 @@ export function formatRelativeAlertTime(value: string, now: number, t: Translati
     return t('common.hoursAgo', { count: Math.floor(elapsedMinutes / MINUTES_PER_HOUR) });
   }
   return t('common.daysAgo', { count: Math.floor(elapsedMinutes / MINUTES_PER_DAY) });
+}
+
+export function formatLatestAlertDetail(alert: AlertEvent, now: number, t: TranslationFunction): string {
+  const details = [alert.vehicle_display_name ?? alert.vin, formatRelativeAlertTime(alert.created_at, now, t)];
+  const isPaused = alert.suppression_reason === AlertSuppressionReason.QuietLocation;
+
+  return (isPaused ? [...details, t('alerts.quietLocation')] : details).join(' · ');
 }
 
 const MILLISECONDS_PER_MINUTE = 60000;

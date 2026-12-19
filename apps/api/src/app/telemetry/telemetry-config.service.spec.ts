@@ -259,7 +259,7 @@ describe('TelemetryConfigService', () => {
       });
 
       const mockDbVehicles = [
-        { vin: 'VIN123', sentry_mode_monitoring_enabled: true },
+        { vin: 'VIN123', sentry_mode_monitoring_enabled: true, quiet_at_home: true, quiet_includes_break_in: true },
         { vin: 'VIN456', sentry_mode_monitoring_enabled: false },
       ];
 
@@ -286,8 +286,8 @@ describe('TelemetryConfigService', () => {
       const result = await service.getVehicles(userId);
 
       expect(result).toEqual([
-        { ...mockVehicles[0], sentry_mode_monitoring_enabled: true, break_in_monitoring_enabled: false, key_paired: true, break_in_offensive_response: 'DISABLED', break_in_auto_sentry_mode_enabled: false, sentry_alert_sound: 'default', break_in_alert_sound: 'default', break_in_sensitivity: 'single_pull', break_in_reaction_delay_seconds: 5 },
-        { ...mockVehicles[1], sentry_mode_monitoring_enabled: false, break_in_monitoring_enabled: false, key_paired: true, break_in_offensive_response: 'DISABLED', break_in_auto_sentry_mode_enabled: false, sentry_alert_sound: 'default', break_in_alert_sound: 'default', break_in_sensitivity: 'single_pull', break_in_reaction_delay_seconds: 5 },
+        { ...mockVehicles[0], sentry_mode_monitoring_enabled: true, break_in_monitoring_enabled: false, key_paired: true, break_in_offensive_response: 'DISABLED', break_in_auto_sentry_mode_enabled: false, sentry_alert_sound: 'default', break_in_alert_sound: 'default', break_in_sensitivity: 'single_pull', break_in_reaction_delay_seconds: 5, quiet_at_home: true, quiet_at_work: false, quiet_at_favorites: false, quiet_includes_break_in: true },
+        { ...mockVehicles[1], sentry_mode_monitoring_enabled: false, break_in_monitoring_enabled: false, key_paired: true, break_in_offensive_response: 'DISABLED', break_in_auto_sentry_mode_enabled: false, sentry_alert_sound: 'default', break_in_alert_sound: 'default', break_in_sensitivity: 'single_pull', break_in_reaction_delay_seconds: 5, quiet_at_home: false, quiet_at_work: false, quiet_at_favorites: false, quiet_includes_break_in: false },
       ]);
     });
 

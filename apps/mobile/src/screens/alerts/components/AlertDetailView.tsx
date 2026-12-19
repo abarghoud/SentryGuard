@@ -9,7 +9,7 @@ import { resolveTeslaCameraUrl } from '../../../core/tesla-camera-link';
 import { useThemeColors } from '../../../core/theme';
 import { AppText, GlassButton, GlassButtonVariant, Icon, ListRow, ListSection, Surface } from '../../../core/ui';
 import { AlertEvent } from '../../../features/alerts/domain/entities';
-import { formatAlertDateTime, resolveAlertIcon, resolveAlertMessageKey, resolveAlertTitleKey, resolveAlertTone } from '../alerts.helpers';
+import { formatAlertDateTime, isSuppressedByQuietLocation, resolveAlertIcon, resolveAlertMessageKey, resolveAlertTitleKey, resolveAlertTone } from '../alerts.helpers';
 
 interface AlertDetailViewProps {
   alert: AlertEvent;
@@ -40,6 +40,9 @@ export function AlertDetailView({ alert, onDelete }: AlertDetailViewProps): JSX.
       <ListSection>
         <ListRow stacked title={t('alerts.detail.vehicle')} value={alert.vehicle_display_name ?? alert.vin} />
         <ListRow stacked title={t('alerts.detail.date')} value={formatAlertDateTime(alert.created_at, i18n.language)} />
+        {isSuppressedByQuietLocation(alert) ? (
+          <ListRow stacked title={t('alerts.detail.notification')} value={t('alerts.detail.notificationQuietLocation')} />
+        ) : null}
       </ListSection>
 
       {hasCameraView ? <GlassButton icon="video.fill" label={t('alerts.viewCamera')} onPress={() => void openTeslaCamera(alert.vin)} /> : null}

@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Not, Or, Repository } from 'typeorm';
+import { FindOperator, IsNull, Not, Or, Repository } from 'typeorm';
 
 import { AlertEvent, AlertEventNotificationStatus, AlertEventSeverity, AlertEventType } from '../../entities/alert-event.entity';
+import { AlertSuppressionReason } from './enums/alert-suppression-reason.enum';
 
 const maxAlertEventsPerUser = 50;
 
@@ -11,6 +12,7 @@ export interface AlertEventDto {
   id: string;
   muted: boolean;
   severity: AlertEventSeverity;
+  suppression_reason: AlertSuppressionReason | null;
   type: AlertEventType;
   vehicle_display_name?: string | null;
   vin: string;
@@ -24,12 +26,14 @@ export class AlertsService {
   ) {}
 
   public async listForUser(userId: string): Promise<AlertEventDto[]> {
-    const events = await this.alertEventRepository.find({
-      order: { created_at: 'DESC' },
-      take: maxAlertEventsPerUser,
-      where: { userId },
-    });
-    return events.map((event) => this.toDto(event));
+    const [deliveredEvents, suppressedEvents] = await Promise.all([
+      this.findLatest(userId, IsNull()),
+      this.findLatest(userId, Not(IsNull())),
+    ]);
+
+    return [...deliveredEvents, ...suppressedEvents]
+      .sort((first, second) => second.created_at.getTime() - first.created_at.getTime())
+      .map((event) => this.toDto(event));
   }
 
   public async clearForUser(userId: string): Promise<void> {
@@ -62,14 +66,34 @@ export class AlertsService {
     return await this.save({ muted, notification_status: AlertEventNotificationStatus.Sent, severity, type, userId, vehicle_display_name: vehicleDisplayName, vin });
   }
 
+  public async recordSuppressed(
+    userId: string,
+    vin: string,
+    type: AlertEventType,
+    severity: AlertEventSeverity,
+    suppressionReason: AlertSuppressionReason,
+    vehicleDisplayName?: string,
+    muted = false
+  ): Promise<string> {
+    return await this.save({ muted, notification_status: AlertEventNotificationStatus.Sent, severity, suppression_reason: suppressionReason, type, userId, vehicle_display_name: vehicleDisplayName, vin });
+  }
+
+  private async findLatest(userId: string, suppression: FindOperator<AlertSuppressionReason>): Promise<AlertEvent[]> {
+    return await this.alertEventRepository.find({
+      order: { created_at: 'DESC' },
+      take: maxAlertEventsPerUser,
+      where: { suppression_reason: suppression, userId },
+    });
+  }
+
   private async save(fields: Pick<AlertEvent, 'muted' | 'severity' | 'type' | 'userId' | 'vin'> & Partial<AlertEvent>): Promise<string> {
     const savedEvent = await this.alertEventRepository.save(this.alertEventRepository.create(fields));
-    await this.deleteOldAlertEvents(fields.userId);
+    await this.deleteOldAlertEvents(fields.userId, fields.suppression_reason ? Not(IsNull()) : IsNull());
     return savedEvent.id;
   }
 
-  private async deleteOldAlertEvents(userId: string): Promise<void> {
-    const oldAlertIds = await this.findOldAlertEventIds(userId);
+  private async deleteOldAlertEvents(userId: string, suppression: FindOperator<AlertSuppressionReason>): Promise<void> {
+    const oldAlertIds = await this.findOldAlertEventIds(userId, suppression);
     if (oldAlertIds.length === 0) {
       return;
     }
@@ -77,13 +101,14 @@ export class AlertsService {
     await this.alertEventRepository.delete(oldAlertIds);
   }
 
-  private async findOldAlertEventIds(userId: string): Promise<string[]> {
+  private async findOldAlertEventIds(userId: string, suppression: FindOperator<AlertSuppressionReason>): Promise<string[]> {
     const alerts = await this.alertEventRepository.find({
       order: { created_at: 'DESC' },
       select: { id: true },
       skip: maxAlertEventsPerUser,
       where: {
         notification_status: Or(IsNull(), Not(AlertEventNotificationStatus.Pending)),
+        suppression_reason: suppression,
         userId,
       },
     });
@@ -96,6 +121,7 @@ export class AlertsService {
       id: event.id,
       muted: event.muted ?? false,
       severity: event.severity,
+      suppression_reason: event.suppression_reason ?? null,
       type: event.type,
       vehicle_display_name: event.vehicle_display_name,
       vin: event.vin,

@@ -1,7 +1,7 @@
 import { Alert, Platform } from 'react-native';
 
 import { ThemeColors } from '../../core/theme';
-import { AlertEvent, AlertEventSeverity } from '../../features/alerts/domain/entities';
+import { AlertEvent, AlertEventSeverity, AlertSuppressionReason } from '../../features/alerts/domain/entities';
 
 type TranslationFunction = (key: string, options?: Record<string, unknown>) => string;
 
@@ -87,7 +87,15 @@ export function resolveAlertMessageKey(alert: AlertEvent): string {
   return `alerts.event.${alert.type}.message`;
 }
 
+export function isSuppressedByQuietLocation(alert: AlertEvent): boolean {
+  return alert.suppression_reason === AlertSuppressionReason.QuietLocation;
+}
+
 export function isAlertUnread(alert: AlertEvent, lastSeenAt: string | null): boolean {
+  if (isSuppressedByQuietLocation(alert)) {
+    return false;
+  }
+
   if (!lastSeenAt) {
     return true;
   }

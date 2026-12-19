@@ -11,20 +11,34 @@ import { BreakInMonitoringConfigService } from './break-in-monitoring-config.ser
 import { TelemetryConfigService } from './telemetry-config.service';
 import { Vehicle } from '../../entities/vehicle.entity';
 import { TELEMETRY_CONFIG } from './telemetry-config.constants';
+import { LocationFieldsTelemetryPatcher } from './location-fields-telemetry-patcher.service';
+import { QuietPlace } from '../alerts/enums/quiet-place.enum';
+import {
+  VehicleLocationFlagRepositoryRequirements,
+  vehicleLocationFlagRepositoryRequirementsSymbol,
+} from '../alerts/interfaces/vehicle-location-flag-repository.requirements';
+import { VehicleLocationTracker } from '../alerts/quiet-locations/vehicle-location-tracker.service';
 
 describe('The BreakInMonitoringConfigService class', () => {
   let service: BreakInMonitoringConfigService;
 
   let mockTelemetryConfigService: MockProxy<TelemetryConfigService>;
   let mockVehicleRepository: MockProxy<Repository<Vehicle>>;
+  let mockVehicleLocationFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
+  const allLocationFields = ['LocatedAtFavorite', 'LocatedAtHome', 'LocatedAtWork'];
 
   beforeEach(async () => {
     mockTelemetryConfigService = mock<TelemetryConfigService>();
     mockVehicleRepository = mock<Repository<Vehicle>>();
+    mockVehicleRepository.find.mockResolvedValue([]);
+    mockVehicleLocationFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BreakInMonitoringConfigService,
+        LocationFieldsTelemetryPatcher,
+        VehicleLocationTracker,
+        { provide: vehicleLocationFlagRepositoryRequirementsSymbol, useValue: mockVehicleLocationFlagRepository },
         { provide: TelemetryConfigService, useValue: mockTelemetryConfigService },
         { provide: getRepositoryToken(Vehicle), useValue: mockVehicleRepository },
       ],
@@ -75,7 +89,7 @@ describe('The BreakInMonitoringConfigService class', () => {
             CenterDisplay: { interval_seconds: expectedInterval },
             ChargePortLatch: { interval_seconds: expectedInterval },
           },
-          []
+          allLocationFields
         );
         expect(vehicle.break_in_monitoring_enabled).toBe(true);
         expect(mockVehicleRepository.save).toHaveBeenCalledWith(vehicle);
@@ -99,11 +113,88 @@ describe('The BreakInMonitoringConfigService class', () => {
           vin,
           userId,
           {},
-          ['CenterDisplay', 'ChargePortLatch']
+          ['CenterDisplay', 'ChargePortLatch', ...allLocationFields]
         );
         expect(vehicle.break_in_monitoring_enabled).toBe(false);
         expect(mockVehicleRepository.save).toHaveBeenCalledWith(vehicle);
         expect(result.success).toBe(true);
+      });
+    });
+
+    describe('When an owner of the vehicle pauses alerts at home', () => {
+      const quietOwner = { userId: 'user2', quiet_at_favorites: false, quiet_at_home: true, quiet_at_work: false, quiet_includes_break_in: false } as Vehicle;
+
+      beforeEach(() => {
+        mockVehicleRepository.find.mockResolvedValue([quietOwner]);
+        mockTelemetryConfigService.patchTelemetryConfig.mockResolvedValue({ success: true });
+      });
+
+      describe('When enabling monitoring', () => {
+        beforeEach(async () => {
+          mockVehicleRepository.findOne.mockResolvedValue({ vin, userId, break_in_monitoring_enabled: false } as Vehicle);
+          await service.toggleBreakInMonitoring(vin, userId, true);
+        });
+
+        it('should stream the home flag with the break-in fields, resent every hour', () => {
+          expect(mockTelemetryConfigService.patchTelemetryConfig).toHaveBeenCalledWith(
+            vin,
+            userId,
+            expect.objectContaining({ LocatedAtHome: { interval_seconds: 30, resend_interval_seconds: 3600 } }),
+            ['LocatedAtFavorite', 'LocatedAtWork']
+          );
+        });
+
+        it('should forget every stored place, since the vehicle reports them again once it gets the configuration', () => {
+          expect(mockVehicleLocationFlagRepository.forget).toHaveBeenCalledWith(vin, [QuietPlace.Favorite, QuietPlace.Home, QuietPlace.Work]);
+        });
+      });
+
+      describe('When disabling monitoring while Sentry monitoring stays on', () => {
+        beforeEach(async () => {
+          mockVehicleRepository.findOne.mockResolvedValue({ vin, userId, break_in_monitoring_enabled: true, sentry_mode_monitoring_enabled: true } as Vehicle);
+          await service.toggleBreakInMonitoring(vin, userId, false);
+        });
+
+        it('should keep streaming the home flag', () => {
+          expect(mockTelemetryConfigService.patchTelemetryConfig).toHaveBeenCalledWith(
+            vin,
+            userId,
+            { LocatedAtHome: { interval_seconds: 30, resend_interval_seconds: 3600 } },
+            ['CenterDisplay', 'ChargePortLatch', 'LocatedAtFavorite', 'LocatedAtWork']
+          );
+        });
+
+        it('should only forget the places that are not streamed', () => {
+          expect(mockVehicleLocationFlagRepository.forget).toHaveBeenCalledWith(vin, [QuietPlace.Favorite, QuietPlace.Work]);
+        });
+      });
+
+      describe('When disabling the last monitoring of the vehicle', () => {
+        beforeEach(async () => {
+          mockVehicleRepository.findOne.mockResolvedValue({ vin, userId, break_in_monitoring_enabled: true, sentry_mode_monitoring_enabled: false } as Vehicle);
+          await service.toggleBreakInMonitoring(vin, userId, false);
+        });
+
+        it('should remove the location fields too, so no configuration is left with them only', () => {
+          expect(mockTelemetryConfigService.patchTelemetryConfig).toHaveBeenCalledWith(
+            vin,
+            userId,
+            {},
+            ['CenterDisplay', 'ChargePortLatch', ...allLocationFields]
+          );
+        });
+      });
+    });
+
+    describe('When the push is refused by Tesla', () => {
+      beforeEach(async () => {
+        mockVehicleRepository.findOne.mockResolvedValue({ vin, userId, break_in_monitoring_enabled: true } as Vehicle);
+        mockTelemetryConfigService.patchTelemetryConfig.mockResolvedValue({ success: false });
+        await service.toggleBreakInMonitoring(vin, userId, true).catch(() => undefined);
+      });
+
+      it('should keep the stored places', () => {
+        expect(mockVehicleLocationFlagRepository.forget).not.toHaveBeenCalled();
       });
     });
 

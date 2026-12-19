@@ -8,6 +8,7 @@ jest.mock('../../core/api', () => ({
 }));
 
 import {
+  formatLatestAlertDetail,
   formatMutedUntilTime,
   formatRelativeAlertTime,
   isMuteActive,
@@ -16,7 +17,7 @@ import {
   resolveSelectedVehicle,
   resolveSubtitle,
 } from './dashboard.helpers';
-import { AlertEvent, AlertEventSeverity, AlertEventType } from '../../features/alerts/domain/entities';
+import { AlertEvent, AlertEventSeverity, AlertEventType, AlertSuppressionReason } from '../../features/alerts/domain/entities';
 import { Vehicle } from '../../features/vehicles/domain/entities';
 
 describe('The isMuteActive() function', () => {
@@ -211,6 +212,39 @@ describe('The resolveLatestAlert() function', () => {
 
     it('should return the most recent alert', () => {
       expect(resolveLatestAlert([olderAlert, latestAlert, middleAlert])).toBe(latestAlert);
+    });
+  });
+});
+
+describe('The formatLatestAlertDetail() function', () => {
+  const now = new Date('2026-09-25T12:00:00.000Z').getTime();
+  const fakeTranslate = (key: string): string => key;
+  const fakeAlert: AlertEvent = {
+    created_at: new Date(now).toISOString(),
+    id: 'alert-1',
+    severity: AlertEventSeverity.Warning,
+    type: AlertEventType.Sentry,
+    vehicle_display_name: 'My Tesla',
+    vin: '5YJ3E1EA8KF123456',
+  };
+
+  describe('When the alert was sent', () => {
+    it('should return the vehicle and how long ago it happened', () => {
+      expect(formatLatestAlertDetail(fakeAlert, now, fakeTranslate)).toBe('My Tesla · common.justNow');
+    });
+  });
+
+  describe('When the alert was not sent because the car was at a quiet location', () => {
+    it('should say so after the time', () => {
+      const quietAlert = { ...fakeAlert, suppression_reason: AlertSuppressionReason.QuietLocation };
+
+      expect(formatLatestAlertDetail(quietAlert, now, fakeTranslate)).toBe('My Tesla · common.justNow · alerts.quietLocation');
+    });
+  });
+
+  describe('When the vehicle has no name', () => {
+    it('should fall back to the VIN', () => {
+      expect(formatLatestAlertDetail({ ...fakeAlert, vehicle_display_name: null }, now, fakeTranslate)).toBe('5YJ3E1EA8KF123456 · common.justNow');
     });
   });
 });

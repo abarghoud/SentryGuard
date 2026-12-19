@@ -1,9 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { LessThan, Repository } from 'typeorm';
 
 import { AlertEvent } from '../../entities/alert-event.entity';
+import type { VehicleLocationFlagRepositoryRequirements } from './interfaces/vehicle-location-flag-repository.requirements';
+import { vehicleLocationFlagRepositoryRequirementsSymbol } from './interfaces/vehicle-location-flag-repository.requirements';
 
 const DEFAULT_RETENTION_DAYS = 30;
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -15,7 +17,9 @@ export class ScheduledDataRetentionService {
 
   constructor(
     @InjectRepository(AlertEvent)
-    private readonly alertEventRepository: Repository<AlertEvent>
+    private readonly alertEventRepository: Repository<AlertEvent>,
+    @Inject(vehicleLocationFlagRepositoryRequirementsSymbol)
+    private readonly vehicleLocationFlagRepository: VehicleLocationFlagRepositoryRequirements
   ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
@@ -24,6 +28,14 @@ export class ScheduledDataRetentionService {
     const result = await this.alertEventRepository.delete({ created_at: LessThan(cutoff) });
 
     this.logger.log(`[RETENTION] Deleted ${result.affected ?? 0} alert event(s) older than ${this.retentionDays} days`);
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  public async purgeExpiredVehicleLocationFlags(): Promise<void> {
+    const cutoff = new Date(Date.now() - this.retentionDays * MILLISECONDS_PER_DAY);
+    const deletedCount = await this.vehicleLocationFlagRepository.deleteObservedBefore(cutoff);
+
+    this.logger.log(`[RETENTION] Deleted ${deletedCount} vehicle location flag(s) older than ${this.retentionDays} days`);
   }
 
   private resolveRetentionDays(): number {

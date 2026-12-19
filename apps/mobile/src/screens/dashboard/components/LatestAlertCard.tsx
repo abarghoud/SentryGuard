@@ -7,7 +7,7 @@ import { useThemeColors } from '../../../core/theme';
 import { AppText, Icon, Surface } from '../../../core/ui';
 import { AlertEvent } from '../../../features/alerts/domain/entities';
 import { resolveAlertError, resolveAlertIcon, resolveAlertTitleKey, resolveAlertTone } from '../../alerts/alerts.helpers';
-import { TranslationFunction, formatRelativeAlertTime } from '../dashboard.helpers';
+import { TranslationFunction, formatLatestAlertDetail } from '../dashboard.helpers';
 
 interface LatestAlertCardProps {
   alert: AlertEvent | null;
@@ -100,7 +100,7 @@ function LatestAlertRow({ alert, now, onPress, t }: LatestAlertRowProps): JSX.El
           <View style={styles.text}>
             <AppText variant={TextVariant.Headline}>{t(resolveAlertTitleKey(alert))}</AppText>
             <AppText variant={TextVariant.Subhead} color={colors.secondaryLabel}>
-              {`${alert.vehicle_display_name ?? alert.vin} · ${formatRelativeAlertTime(alert.created_at, now, t)}`}
+              {formatLatestAlertDetail(alert, now, t)}
             </AppText>
           </View>
           <Icon name="chevron.right" size={14} color={colors.secondaryLabel} weight="semibold" />

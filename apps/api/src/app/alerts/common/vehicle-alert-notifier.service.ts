@@ -6,22 +6,13 @@ import { Repository } from 'typeorm';
 import { KafkaLogContextService } from '../../../common/services/kafka-log-context.service';
 import { Vehicle } from '../../../entities/vehicle.entity';
 import { TelemetryMessage } from '../../telemetry/models/telemetry-message.model';
-import { AlertEventType } from '../../../entities/alert-event.entity';
-import { AlertsService } from '../alerts.service';
-import { NotificationsService } from '../../notifications/notifications.service';
 import { NotificationLane } from '../../notifications/notification-lane.enum';
 import { NotificationQueueService } from '../../notifications/notification-queue.service';
 import { AlertNotifierPayload } from './alert-notifier.registry';
-import { AlertDispatchConfig } from './alert-delivery.types';
+import { AlertDispatchConfig, RecordedAlert } from './alert-delivery.types';
 import { UserAlertNotificationService } from './user-alert-notification.service';
+import { UserAlertRecorder } from './user-alert-recorder.service';
 import { CaughtError } from '../../../common/utils/caught-error';
-
-interface RecordedAlert {
-  alertEventId: string;
-  detectedAt: Date;
-  isMuted: boolean;
-  userId: string;
-}
 
 @Injectable()
 export class VehicleAlertNotifierService {
@@ -30,8 +21,7 @@ export class VehicleAlertNotifierService {
 
   constructor(
     private readonly kafkaLogContextService: KafkaLogContextService,
-    private readonly alertsService: AlertsService,
-    private readonly notificationsService: NotificationsService,
+    private readonly userAlertRecorder: UserAlertRecorder,
     private readonly notificationQueueService: NotificationQueueService,
     private readonly userAlertNotificationService: UserAlertNotificationService,
     @InjectRepository(Vehicle)
@@ -56,8 +46,9 @@ export class VehicleAlertNotifierService {
 
       this.logMultiUserNotification(message.vin, userIds.length);
 
-      const recordedAlerts = await this.recordAlerts(userIds, alertInfo, config);
-      this.enqueueUserNotifications(recordedAlerts, alertInfo, message.correlationId, alertName, config);
+      const recordedAlerts = await this.userAlertRecorder.record(vehicles, config);
+      const alertsToNotify = recordedAlerts.filter((alert) => alert.suppressionReason === null);
+      this.enqueueUserNotifications(alertsToNotify, alertInfo, message.correlationId, alertName, config);
 
       this.logAlertLatency(message, handlerStartTime, latencyLabel, config.reactionDelayMs ?? 0);
 
@@ -99,7 +90,11 @@ export class VehicleAlertNotifierService {
       where: { vin },
       select: {
         userId: true,
-        display_name: true
+        display_name: true,
+        quiet_at_home: true,
+        quiet_at_work: true,
+        quiet_at_favorites: true,
+        quiet_includes_break_in: true,
       },
     });
     const dbTime = Date.now() - dbStart;
@@ -129,33 +124,6 @@ export class VehicleAlertNotifierService {
     if (userCount > 1) {
       this.logger.log(`[MULTI_USER_VEHICLE] VIN ${vin} is associated with ${userCount} users, notifying all of them`);
     }
-  }
-
-  private async recordAlerts(
-    userIds: string[],
-    alertInfo: { vin: string; display_name?: string },
-    config: AlertDispatchConfig
-  ): Promise<RecordedAlert[]> {
-    const detectedAt = config.detectedAt ?? new Date();
-
-    return Promise.all(
-      userIds.map(async (userId) => {
-        const isMuted = await this.resolveIsMuted(userId, config.type);
-        const alertEventId = await this.alertsService.record(
-          userId,
-          alertInfo.vin,
-          config.type,
-          config.severity,
-          alertInfo.display_name,
-          isMuted
-        );
-        return { alertEventId, detectedAt, isMuted, userId };
-      })
-    );
-  }
-
-  private async resolveIsMuted(userId: string, type: AlertEventType): Promise<boolean> {
-    return type === AlertEventType.Sentry && (await this.notificationsService.isMuted(userId));
   }
 
   private enqueueUserNotifications(
