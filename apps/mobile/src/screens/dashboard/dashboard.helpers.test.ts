@@ -242,6 +242,15 @@ describe('The formatLatestAlertDetail() function', () => {
     });
   });
 
+  describe('When the alert was not sent because the user muted alerts', () => {
+    it('should say so after the time', () => {
+      const mutedAlert = { ...fakeAlert, suppression_reason: AlertSuppressionReason.Muted };
+      const detail = formatLatestAlertDetail(mutedAlert, now, fakeTranslate);
+
+      expect(detail).toBe('My Tesla · common.justNow · alerts.muted');
+    });
+  });
+
   describe('When the vehicle has no name', () => {
     it('should fall back to the VIN', () => {
       expect(formatLatestAlertDetail({ ...fakeAlert, vehicle_display_name: null }, now, fakeTranslate)).toBe('5YJ3E1EA8KF123456 · common.justNow');

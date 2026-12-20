@@ -36,7 +36,6 @@ describe('The AlertsService class', () => {
       const deliveredAlert = {
         created_at: new Date('2026-09-11T20:00:00Z'),
         id: fakeAlertId,
-        muted: true,
         severity: AlertEventSeverity.Warning,
         type: AlertEventType.Sentry,
         vehicle_display_name: 'My Tesla',
@@ -45,9 +44,8 @@ describe('The AlertsService class', () => {
       const suppressedAlert = {
         ...deliveredAlert,
         created_at: new Date('2026-09-11T21:00:00Z'),
-        id: 'quiet-alert-id',
-        muted: false,
-        suppression_reason: AlertSuppressionReason.QuietLocation,
+        id: 'muted-alert-id',
+        suppression_reason: AlertSuppressionReason.Muted,
       } as AlertEvent;
       let result: AlertEventDto[];
 
@@ -77,10 +75,10 @@ describe('The AlertsService class', () => {
         expect(result).toStrictEqual([
           {
             created_at: new Date('2026-09-11T21:00:00Z'),
-            id: 'quiet-alert-id',
-            muted: false,
+            id: 'muted-alert-id',
+            muted: true,
             severity: AlertEventSeverity.Warning,
-            suppression_reason: AlertSuppressionReason.QuietLocation,
+            suppression_reason: AlertSuppressionReason.Muted,
             type: AlertEventType.Sentry,
             vehicle_display_name: 'My Tesla',
             vin: 'VIN-1',
@@ -88,7 +86,7 @@ describe('The AlertsService class', () => {
           {
             created_at: new Date('2026-09-11T20:00:00Z'),
             id: fakeAlertId,
-            muted: true,
+            muted: false,
             severity: AlertEventSeverity.Warning,
             suppression_reason: null,
             type: AlertEventType.Sentry,
@@ -125,7 +123,7 @@ describe('The AlertsService class', () => {
   });
 
   describe('The record() method', () => {
-    describe('When recording an alert with default muted flag', () => {
+    describe('When recording an alert to deliver', () => {
       let result: string;
 
       beforeEach(async () => {
@@ -138,24 +136,16 @@ describe('The AlertsService class', () => {
         expect(result).toBe(fakeAlertId);
       });
 
-      it('should create the alert with muted set to false', () => {
-        expect(mockAlertEventRepository.create).toHaveBeenCalledWith(
-          expect.objectContaining({ muted: false })
-        );
-      });
-    });
-
-    describe('When recording an alert with muted set to true', () => {
-      beforeEach(async () => {
-        mockAlertEventRepository.save.mockResolvedValue({ id: fakeAlertId });
-        mockAlertEventRepository.find.mockResolvedValue([]);
-        await service.record(fakeUserId, 'VIN-1', AlertEventType.Sentry, AlertEventSeverity.Warning, 'My Tesla', true);
-      });
-
-      it('should create the alert with muted set to true', () => {
-        expect(mockAlertEventRepository.create).toHaveBeenCalledWith(
-          expect.objectContaining({ muted: true })
-        );
+      it('should store it as pending, without any suppression', () => {
+        expect(mockAlertEventRepository.create).toHaveBeenCalledWith({
+          muted: false,
+          notification_status: AlertEventNotificationStatus.Pending,
+          severity: AlertEventSeverity.Warning,
+          type: AlertEventType.Sentry,
+          userId: fakeUserId,
+          vehicle_display_name: 'My Tesla',
+          vin: 'VIN-1',
+        });
       });
     });
   });
@@ -166,7 +156,7 @@ describe('The AlertsService class', () => {
       beforeEach(async () => {
         mockAlertEventRepository.save.mockResolvedValue({ id: fakeAlertId });
         mockAlertEventRepository.find.mockResolvedValue([]);
-        result = await service.recordAlreadyNotified(fakeUserId, 'VIN-1', AlertEventType.Sentry, AlertEventSeverity.Warning, 'My Tesla', true);
+        result = await service.recordAlreadyNotified(fakeUserId, 'VIN-1', AlertEventType.Sentry, AlertEventSeverity.Warning, 'My Tesla');
       });
 
       it('should return the created alert id', () => {
@@ -175,7 +165,7 @@ describe('The AlertsService class', () => {
 
       it('should store it as sent, so the notification sweep never sends it again', () => {
         expect(mockAlertEventRepository.create).toHaveBeenCalledWith({
-          muted: true,
+          muted: false,
           notification_status: AlertEventNotificationStatus.Sent,
           severity: AlertEventSeverity.Warning,
           type: AlertEventType.Sentry,
@@ -213,6 +203,20 @@ describe('The AlertsService class', () => {
           expect.objectContaining({ skip: 50, where: expect.objectContaining({ suppression_reason: Not(IsNull()) }) })
         );
       });
+    });
+  });
+
+  describe('The recordSuppressed() method, for a muted user', () => {
+    beforeEach(async () => {
+      mockAlertEventRepository.save.mockResolvedValue({ id: fakeAlertId });
+      mockAlertEventRepository.find.mockResolvedValue([]);
+      await service.recordSuppressed(fakeUserId, 'VIN-1', AlertEventType.Sentry, AlertEventSeverity.Warning, AlertSuppressionReason.Muted, 'My Tesla');
+    });
+
+    it('should keep the muted flag in step with the suppression reason', () => {
+      expect(mockAlertEventRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ muted: true, suppression_reason: AlertSuppressionReason.Muted })
+      );
     });
   });
 

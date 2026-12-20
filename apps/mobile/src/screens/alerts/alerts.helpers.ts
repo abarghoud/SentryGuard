@@ -1,7 +1,8 @@
 import { Alert, Platform } from 'react-native';
 
 import { ThemeColors } from '../../core/theme';
-import { AlertEvent, AlertEventSeverity, AlertSuppressionReason } from '../../features/alerts/domain/entities';
+import { AlertSuppression } from '../../features/alerts/domain/alert-suppression';
+import { AlertEvent, AlertEventSeverity } from '../../features/alerts/domain/entities';
 
 type TranslationFunction = (key: string, options?: Record<string, unknown>) => string;
 
@@ -43,7 +44,9 @@ export function resolveAlertIcon(
     return 'exclamationmark.triangle.fill';
   }
 
-  return alert.muted ? 'bell.slash.fill' : 'bell.badge.fill';
+  const isMuted = new AlertSuppression(alert).isMuted();
+
+  return isMuted ? 'bell.slash.fill' : 'bell.badge.fill';
 }
 
 export function formatAlertDate(value: string, language: string): string {
@@ -87,12 +90,10 @@ export function resolveAlertMessageKey(alert: AlertEvent): string {
   return `alerts.event.${alert.type}.message`;
 }
 
-export function isSuppressedByQuietLocation(alert: AlertEvent): boolean {
-  return alert.suppression_reason === AlertSuppressionReason.QuietLocation;
-}
-
 export function isAlertUnread(alert: AlertEvent, lastSeenAt: string | null): boolean {
-  if (isSuppressedByQuietLocation(alert)) {
+  const isPausedByQuietLocation = new AlertSuppression(alert).isQuietLocation();
+
+  if (isPausedByQuietLocation) {
     return false;
   }
 

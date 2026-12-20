@@ -20,7 +20,6 @@ import {
   filterAlerts,
   formatAlertDateTime,
   isAlertUnread,
-  isSuppressedByQuietLocation,
   resolveAlertIcon,
   resolveAlertMessageKey,
   resolveAlertTitleKey,
@@ -118,8 +117,22 @@ describe('The resolveAlertIcon() function', () => {
 
   describe('When the alert is warning and muted', () => {
     it('should return the bell slash icon', () => {
+      const mutedAlert = {
+        ...createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning),
+        suppression_reason: AlertSuppressionReason.Muted,
+      };
+      const icon = resolveAlertIcon(mutedAlert);
+
+      expect(icon).toBe('bell.slash.fill');
+    });
+  });
+
+  describe('When an older API only reports the muted flag', () => {
+    it('should still return the bell slash icon', () => {
       const mutedAlert = { ...createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning), muted: true };
-      expect(resolveAlertIcon(mutedAlert)).toBe('bell.slash.fill');
+      const icon = resolveAlertIcon(mutedAlert);
+
+      expect(icon).toBe('bell.slash.fill');
     });
   });
 });
@@ -176,23 +189,19 @@ describe('The isAlertUnread() function', () => {
 
   describe('When the alert was not sent because the car was at a quiet location', () => {
     it('should never mark the alert as unread', () => {
-      expect(isAlertUnread({ ...alert, suppression_reason: AlertSuppressionReason.QuietLocation }, null)).toBe(false);
-    });
-  });
-});
+      const quietAlert = { ...alert, suppression_reason: AlertSuppressionReason.QuietLocation };
+      const isUnread = isAlertUnread(quietAlert, null);
 
-describe('The isSuppressedByQuietLocation() function', () => {
-  const alert = createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning);
-
-  describe('When the alert was not sent because the car was at a quiet location', () => {
-    it('should return true', () => {
-      expect(isSuppressedByQuietLocation({ ...alert, suppression_reason: AlertSuppressionReason.QuietLocation })).toBe(true);
+      expect(isUnread).toBe(false);
     });
   });
 
-  describe('When the alert has no suppression reason', () => {
-    it('should return false', () => {
-      expect(isSuppressedByQuietLocation({ ...alert, suppression_reason: null })).toBe(false);
+  describe('When the alert was not sent because the user muted alerts', () => {
+    it('should still mark the alert as unread, so the user sees what happened meanwhile', () => {
+      const mutedAlert = { ...alert, suppression_reason: AlertSuppressionReason.Muted };
+      const isUnread = isAlertUnread(mutedAlert, null);
+
+      expect(isUnread).toBe(true);
     });
   });
 });

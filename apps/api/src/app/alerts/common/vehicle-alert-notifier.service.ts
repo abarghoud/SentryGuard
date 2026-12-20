@@ -133,12 +133,11 @@ export class VehicleAlertNotifierService {
     alertName: string,
     config: AlertDispatchConfig
   ): void {
-    for (const { userId, alertEventId, detectedAt, isMuted } of recordedAlerts) {
+    for (const { userId, alertEventId, detectedAt } of recordedAlerts) {
       this.enqueueNotification({
         alertEventId,
         correlationId,
         detectedAt,
-        muted: isMuted,
         severity: config.severity,
         type: config.type,
         userId,

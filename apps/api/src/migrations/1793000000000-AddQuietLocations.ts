@@ -11,8 +11,9 @@ export class AddQuietLocations1793000000000 implements MigrationInterface {
     await queryRunner.query(`ALTER TABLE "vehicles" ADD "quiet_at_work" boolean NOT NULL DEFAULT false`);
     await queryRunner.query(`ALTER TABLE "vehicles" ADD "quiet_at_favorites" boolean NOT NULL DEFAULT false`);
     await queryRunner.query(`ALTER TABLE "vehicles" ADD "quiet_includes_break_in" boolean NOT NULL DEFAULT false`);
-    await queryRunner.query(`CREATE TYPE "public"."alert_events_suppression_reason_enum" AS ENUM('quiet_location')`);
+    await queryRunner.query(`CREATE TYPE "public"."alert_events_suppression_reason_enum" AS ENUM('muted', 'quiet_location')`);
     await queryRunner.query(`ALTER TABLE "alert_events" ADD "suppression_reason" "public"."alert_events_suppression_reason_enum"`);
+    await queryRunner.query(`UPDATE "alert_events" SET "suppression_reason" = 'muted' WHERE "muted" = true`);
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

@@ -8,8 +8,15 @@ import { openTeslaCamera } from '../../../core/tesla-app-link';
 import { resolveTeslaCameraUrl } from '../../../core/tesla-camera-link';
 import { useThemeColors } from '../../../core/theme';
 import { AppText, GlassButton, GlassButtonVariant, Icon, ListRow, ListSection, Surface } from '../../../core/ui';
+import { AlertSuppression } from '../../../features/alerts/domain/alert-suppression';
 import { AlertEvent } from '../../../features/alerts/domain/entities';
-import { formatAlertDateTime, isSuppressedByQuietLocation, resolveAlertIcon, resolveAlertMessageKey, resolveAlertTitleKey, resolveAlertTone } from '../alerts.helpers';
+import {
+  formatAlertDateTime,
+  resolveAlertIcon,
+  resolveAlertMessageKey,
+  resolveAlertTitleKey,
+  resolveAlertTone,
+} from '../alerts.helpers';
 
 interface AlertDetailViewProps {
   alert: AlertEvent;
@@ -20,6 +27,7 @@ export function AlertDetailView({ alert, onDelete }: AlertDetailViewProps): JSX.
   const { i18n, t } = useTranslation();
   const colors = useThemeColors();
   const tone = resolveAlertTone(alert, colors);
+  const suppressionBadge = new AlertSuppression(alert).findBadge();
   const hasCameraView = resolveTeslaCameraUrl(alert.vin) !== null;
 
   return (
@@ -40,8 +48,8 @@ export function AlertDetailView({ alert, onDelete }: AlertDetailViewProps): JSX.
       <ListSection>
         <ListRow stacked title={t('alerts.detail.vehicle')} value={alert.vehicle_display_name ?? alert.vin} />
         <ListRow stacked title={t('alerts.detail.date')} value={formatAlertDateTime(alert.created_at, i18n.language)} />
-        {isSuppressedByQuietLocation(alert) ? (
-          <ListRow stacked title={t('alerts.detail.notification')} value={t('alerts.detail.notificationQuietLocation')} />
+        {suppressionBadge ? (
+          <ListRow stacked title={t('alerts.detail.notification')} value={t(suppressionBadge.detailKey)} />
         ) : null}
       </ListSection>
 

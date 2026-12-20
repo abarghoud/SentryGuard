@@ -7,6 +7,7 @@
   "alerts.detail.date": "Date",
   "alerts.detail.vehicle": "Vehicle",
   "alerts.detail.notification": "Notification",
+  "alerts.detail.notificationMuted": "Not sent: alerts were muted",
   "alerts.detail.notificationQuietLocation": "Not sent: car parked at a quiet location",
   "alerts.unread": "Unread alert",
   "alerts.muted": "Muted",

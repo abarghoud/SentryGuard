@@ -7,6 +7,7 @@
   "alerts.detail.date": "Date",
   "alerts.detail.vehicle": "Véhicule",
   "alerts.detail.notification": "Notification",
+  "alerts.detail.notificationMuted": "Non envoyée : alertes en sourdine",
   "alerts.detail.notificationQuietLocation": "Non envoyée : voiture garée à un lieu calme",
   "alerts.unread": "Alerte non lue",
   "alerts.muted": "En sourdine",

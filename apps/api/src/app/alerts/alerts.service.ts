@@ -50,10 +50,9 @@ export class AlertsService {
     vin: string,
     type: AlertEventType,
     severity: AlertEventSeverity,
-    vehicleDisplayName?: string,
-    muted = false
+    vehicleDisplayName?: string
   ): Promise<string> {
-    return await this.save({ muted, notification_status: AlertEventNotificationStatus.Pending, severity, type, userId, vehicle_display_name: vehicleDisplayName, vin });
+    return await this.save({ notification_status: AlertEventNotificationStatus.Pending, severity, type, userId, vehicle_display_name: vehicleDisplayName, vin });
   }
 
   public async recordAlreadyNotified(
@@ -61,10 +60,9 @@ export class AlertsService {
     vin: string,
     type: AlertEventType,
     severity: AlertEventSeverity,
-    vehicleDisplayName?: string,
-    muted = false
+    vehicleDisplayName?: string
   ): Promise<string> {
-    return await this.save({ muted, notification_status: AlertEventNotificationStatus.Sent, severity, type, userId, vehicle_display_name: vehicleDisplayName, vin });
+    return await this.save({ notification_status: AlertEventNotificationStatus.Sent, severity, type, userId, vehicle_display_name: vehicleDisplayName, vin });
   }
 
   public async recordSuppressed(
@@ -73,10 +71,9 @@ export class AlertsService {
     type: AlertEventType,
     severity: AlertEventSeverity,
     suppressionReason: AlertSuppressionReason,
-    vehicleDisplayName?: string,
-    muted = false
+    vehicleDisplayName?: string
   ): Promise<string> {
-    return await this.save({ muted, notification_status: AlertEventNotificationStatus.Sent, severity, suppression_reason: suppressionReason, type, userId, vehicle_display_name: vehicleDisplayName, vin });
+    return await this.save({ notification_status: AlertEventNotificationStatus.Sent, severity, suppression_reason: suppressionReason, type, userId, vehicle_display_name: vehicleDisplayName, vin });
   }
 
   private async findLatest(userId: string, suppression: FindOperator<AlertSuppressionReason>): Promise<AlertEvent[]> {
@@ -87,11 +84,12 @@ export class AlertsService {
     });
   }
 
-  private async save(fields: Pick<AlertEvent, 'muted' | 'severity' | 'type' | 'userId' | 'vin'> & Partial<AlertEvent>): Promise<string> {
-    const event = this.alertEventRepository.create(fields);
+  private async save(fields: Pick<AlertEvent, 'severity' | 'type' | 'userId' | 'vin'> & Partial<AlertEvent>): Promise<string> {
+    const suppressionReason = fields.suppression_reason ?? null;
+    const isMuted = suppressionReason === AlertSuppressionReason.Muted;
+    const event = this.alertEventRepository.create({ ...fields, muted: isMuted });
     const savedEvent = await this.alertEventRepository.save(event);
-    const isSuppressed = fields.suppression_reason !== undefined && fields.suppression_reason !== null;
-    const sameKindOfAlerts = isSuppressed ? Not(IsNull()) : IsNull();
+    const sameKindOfAlerts = suppressionReason === null ? IsNull() : Not(IsNull());
 
     await this.deleteOldAlertEvents(fields.userId, sameKindOfAlerts);
     return savedEvent.id;
@@ -118,12 +116,14 @@ export class AlertsService {
   }
 
   private toDto(event: AlertEvent): AlertEventDto {
+    const suppressionReason = event.suppression_reason ?? null;
+
     return {
       created_at: event.created_at,
       id: event.id,
-      muted: event.muted ?? false,
+      muted: suppressionReason === AlertSuppressionReason.Muted,
       severity: event.severity,
-      suppression_reason: event.suppression_reason ?? null,
+      suppression_reason: suppressionReason,
       type: event.type,
       vehicle_display_name: event.vehicle_display_name,
       vin: event.vin,

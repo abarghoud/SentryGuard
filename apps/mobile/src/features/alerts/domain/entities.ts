@@ -10,7 +10,14 @@ export enum AlertEventType {
 }
 
 export enum AlertSuppressionReason {
+  Muted = 'muted',
   QuietLocation = 'quiet_location',
+}
+
+export interface AlertSuppressionBadge {
+  detailKey: string;
+  icon: 'bell.slash.fill' | 'moon.fill';
+  labelKey: string;
 }
 
 export interface AlertEvent {

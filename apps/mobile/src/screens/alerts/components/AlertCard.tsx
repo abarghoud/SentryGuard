@@ -7,10 +7,10 @@ import { radius, spacing } from '../../../core/design/metrics';
 import { TextVariant } from '../../../core/design/typography';
 import { useThemeColors } from '../../../core/theme';
 import { AppText, Icon, Surface } from '../../../core/ui';
+import { AlertSuppression } from '../../../features/alerts/domain/alert-suppression';
 import { AlertEvent } from '../../../features/alerts/domain/entities';
 import {
   formatAlertDate,
-  isSuppressedByQuietLocation,
   resolveAlertIcon,
   resolveAlertMessageKey,
   resolveAlertTitleKey,
@@ -30,6 +30,7 @@ interface AlertCardProps {
 export function AlertCard({ alert, isSelected = false, isUnread, language, onDelete, onSelect, t }: AlertCardProps): JSX.Element {
   const colors = useThemeColors();
   const tone = resolveAlertTone(alert, colors);
+  const suppressionBadge = new AlertSuppression(alert).findBadge();
 
   const surface = (
     <Surface style={[styles.card, isSelected ? [styles.selectedCard, { borderColor: colors.accent }] : null]}>
@@ -49,27 +50,15 @@ export function AlertCard({ alert, isSelected = false, isUnread, language, onDel
             <AppText variant={TextVariant.Headline} style={styles.cardTitle}>
               {t(resolveAlertTitleKey(alert))}
             </AppText>
-            {alert.muted ? (
+            {suppressionBadge ? (
               <View
                 accessible
-                accessibilityLabel={t('alerts.muted')}
+                accessibilityLabel={t(suppressionBadge.labelKey)}
                 style={[styles.mutedBadge, { backgroundColor: colors.secondaryFill }]}
               >
-                <Icon name="bell.slash.fill" size={10} color={colors.secondaryLabel} />
+                <Icon name={suppressionBadge.icon} size={10} color={colors.secondaryLabel} />
                 <AppText variant={TextVariant.Caption2} color={colors.secondaryLabel}>
-                  {t('alerts.muted')}
-                </AppText>
-              </View>
-            ) : null}
-            {isSuppressedByQuietLocation(alert) ? (
-              <View
-                accessible
-                accessibilityLabel={t('alerts.quietLocation')}
-                style={[styles.mutedBadge, { backgroundColor: colors.secondaryFill }]}
-              >
-                <Icon name="moon.fill" size={10} color={colors.secondaryLabel} />
-                <AppText variant={TextVariant.Caption2} color={colors.secondaryLabel}>
-                  {t('alerts.quietLocation')}
+                  {t(suppressionBadge.labelKey)}
                 </AppText>
               </View>
             ) : null}

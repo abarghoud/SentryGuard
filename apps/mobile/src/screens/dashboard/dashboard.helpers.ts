@@ -1,7 +1,8 @@
 import * as Linking from 'expo-linking';
 
 import { virtualKeyStore } from '../../core/api';
-import { AlertEvent, AlertSuppressionReason } from '../../features/alerts/domain/entities';
+import { AlertSuppression } from '../../features/alerts/domain/alert-suppression';
+import { AlertEvent } from '../../features/alerts/domain/entities';
 import { Vehicle } from '../../features/vehicles/domain/entities';
 
 export type TranslationFunction = (key: string, options?: Record<string, unknown>) => string;
@@ -119,8 +120,8 @@ export function formatRelativeAlertTime(value: string, now: number, t: Translati
 export function formatLatestAlertDetail(alert: AlertEvent, now: number, t: TranslationFunction): string {
   const vehicleName = alert.vehicle_display_name ?? alert.vin;
   const relativeTime = formatRelativeAlertTime(alert.created_at, now, t);
-  const isPaused = alert.suppression_reason === AlertSuppressionReason.QuietLocation;
-  const details = isPaused ? [vehicleName, relativeTime, t('alerts.quietLocation')] : [vehicleName, relativeTime];
+  const suppressionBadge = new AlertSuppression(alert).findBadge();
+  const details = suppressionBadge ? [vehicleName, relativeTime, t(suppressionBadge.labelKey)] : [vehicleName, relativeTime];
 
   return details.join(' · ');
 }

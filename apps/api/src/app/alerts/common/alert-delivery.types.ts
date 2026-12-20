@@ -16,7 +16,6 @@ export interface AlertDispatchConfig {
 export interface RecordedAlert {
   alertEventId: string;
   detectedAt: Date;
-  isMuted: boolean;
   suppressionReason: AlertSuppressionReason | null;
   userId: string;
 }
