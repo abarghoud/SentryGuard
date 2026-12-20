@@ -75,8 +75,10 @@ describe('The ScheduledDataRetentionService class', () => {
 
       it('should delete the location flags observed more than 30 days ago', () => {
         const cutoff = mockVehicleLocationFlagRepository.deleteObservedBefore.mock.calls[0][0];
+        const millisecondsPerDay = 24 * 60 * 60 * 1000;
+        const cutoffAgeInDays = Math.round((Date.now() - cutoff.getTime()) / millisecondsPerDay);
 
-        expect(Math.round((Date.now() - cutoff.getTime()) / (24 * 60 * 60 * 1000))).toBe(30);
+        expect(cutoffAgeInDays).toBe(30);
       });
     });
   });

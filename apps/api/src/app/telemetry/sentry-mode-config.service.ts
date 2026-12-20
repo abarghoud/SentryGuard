@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { SENTRY_MODE_INTERVAL_SECONDS } from '../../config/telemetry-interval.config';
 import { TelemetryConfigService } from './telemetry-config.service';
 import { ConfigureTelemetryResult } from './telemetry-config.types';
-import { resolveSentryModeIntervalSeconds } from './telemetry-interval.util';
 import { LocationFieldsTelemetryPatcher } from './location-fields-telemetry-patcher.service';
 
 @Injectable()
@@ -17,7 +17,7 @@ export class SentryModeConfigService {
   ): Promise<ConfigureTelemetryResult | null> {
     const result = await this.locationFieldsTelemetryPatcher.patch({
       fieldsToDelete: [],
-      fieldsToUpsert: { SentryMode: { interval_seconds: resolveSentryModeIntervalSeconds() } },
+      fieldsToUpsert: { SentryMode: { interval_seconds: SENTRY_MODE_INTERVAL_SECONDS } },
       hasMonitoring: true,
       userId,
       vin,

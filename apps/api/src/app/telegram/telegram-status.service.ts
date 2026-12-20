@@ -104,7 +104,11 @@ export class TelegramStatusService implements OnModuleInit {
     const vehicleLine = `• ${name} — ${i18n.t(telemetryKey, { lng })}`;
     const quietLocationsLine = this.buildQuietLocationsLine(vehicle, lng);
 
-    return quietLocationsLine ? `${vehicleLine}\n${quietLocationsLine}` : vehicleLine;
+    if (quietLocationsLine === null) {
+      return vehicleLine;
+    }
+
+    return `${vehicleLine}\n${quietLocationsLine}`;
   }
 
   private buildQuietLocationsLine(vehicle: Vehicle, lng: 'en' | 'fr'): string | null {
@@ -115,15 +119,20 @@ export class TelegramStatusService implements OnModuleInit {
     }
 
     const key = vehicle.quiet_includes_break_in ? 'configStatusQuietLocationsWithBreakIn' : 'configStatusQuietLocations';
-    return `   ${i18n.t(key, { lng, places: places.join(', ') })}`;
+    const quietLocationsText = i18n.t(key, { lng, places: places.join(', ') });
+
+    return `   ${quietLocationsText}`;
   }
 
   private listQuietPlaces(vehicle: Vehicle, lng: 'en' | 'fr'): string[] {
-    return [
-      vehicle.quiet_at_home ? i18n.t('configStatusQuietHome', { lng }) : null,
-      vehicle.quiet_at_work ? i18n.t('configStatusQuietWork', { lng }) : null,
-      vehicle.quiet_at_favorites ? i18n.t('configStatusQuietFavorites', { lng }) : null,
-    ].filter((place): place is string => place !== null);
+    const places = [
+      { isQuiet: vehicle.quiet_at_home, labelKey: 'configStatusQuietHome' },
+      { isQuiet: vehicle.quiet_at_work, labelKey: 'configStatusQuietWork' },
+      { isQuiet: vehicle.quiet_at_favorites, labelKey: 'configStatusQuietFavorites' },
+    ];
+    const quietPlaces = places.filter((place) => place.isQuiet);
+
+    return quietPlaces.map((place) => i18n.t(place.labelKey, { lng }));
   }
 
   private async safeReply(ctx: Context, message: string, options?: TelegramMessageOptions): Promise<void> {

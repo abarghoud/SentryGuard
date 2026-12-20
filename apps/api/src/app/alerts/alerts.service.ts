@@ -31,9 +31,10 @@ export class AlertsService {
       this.findLatest(userId, Not(IsNull())),
     ]);
 
-    return [...deliveredEvents, ...suppressedEvents]
-      .sort((first, second) => second.created_at.getTime() - first.created_at.getTime())
-      .map((event) => this.toDto(event));
+    const events = [...deliveredEvents, ...suppressedEvents];
+    const newestFirst = events.sort((first, second) => second.created_at.getTime() - first.created_at.getTime());
+
+    return newestFirst.map((event) => this.toDto(event));
   }
 
   public async clearForUser(userId: string): Promise<void> {
@@ -87,8 +88,12 @@ export class AlertsService {
   }
 
   private async save(fields: Pick<AlertEvent, 'muted' | 'severity' | 'type' | 'userId' | 'vin'> & Partial<AlertEvent>): Promise<string> {
-    const savedEvent = await this.alertEventRepository.save(this.alertEventRepository.create(fields));
-    await this.deleteOldAlertEvents(fields.userId, fields.suppression_reason ? Not(IsNull()) : IsNull());
+    const event = this.alertEventRepository.create(fields);
+    const savedEvent = await this.alertEventRepository.save(event);
+    const isSuppressed = fields.suppression_reason !== undefined && fields.suppression_reason !== null;
+    const sameKindOfAlerts = isSuppressed ? Not(IsNull()) : IsNull();
+
+    await this.deleteOldAlertEvents(fields.userId, sameKindOfAlerts);
     return savedEvent.id;
   }
 
@@ -102,15 +107,12 @@ export class AlertsService {
   }
 
   private async findOldAlertEventIds(userId: string, suppression: FindOperator<AlertSuppressionReason>): Promise<string[]> {
+    const noLongerPending = Or(IsNull(), Not(AlertEventNotificationStatus.Pending));
     const alerts = await this.alertEventRepository.find({
       order: { created_at: 'DESC' },
       select: { id: true },
       skip: maxAlertEventsPerUser,
-      where: {
-        notification_status: Or(IsNull(), Not(AlertEventNotificationStatus.Pending)),
-        suppression_reason: suppression,
-        userId,
-      },
+      where: { notification_status: noLongerPending, suppression_reason: suppression, userId },
     });
     return alerts.map((alert) => alert.id);
   }

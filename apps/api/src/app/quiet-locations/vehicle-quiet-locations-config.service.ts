@@ -34,7 +34,9 @@ export class VehicleQuietLocationsConfigService {
   }
 
   private async streamLocationFields(vehicle: Vehicle, settings: QuietLocationSettings): Promise<void> {
-    if (!vehicle.sentry_mode_monitoring_enabled && !vehicle.break_in_monitoring_enabled) {
+    const hasMonitoring = vehicle.sentry_mode_monitoring_enabled || vehicle.break_in_monitoring_enabled;
+
+    if (!hasMonitoring) {
       return;
     }
 

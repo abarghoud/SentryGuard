@@ -8,6 +8,12 @@ import { AlertSuppressionReason } from '../enums/alert-suppression-reason.enum';
 import { QuietLocationAlertFilter } from '../quiet-locations/quiet-location-alert-filter.service';
 import { AlertDispatchConfig, RecordedAlert } from './alert-delivery.types';
 
+interface AlertRecording {
+  config: AlertDispatchConfig;
+  detectedAt: Date;
+  vehicleDisplayName: string | undefined;
+}
+
 @Injectable()
 export class UserAlertRecorder {
   private readonly logger = new Logger(UserAlertRecorder.name);
@@ -19,43 +25,63 @@ export class UserAlertRecorder {
   ) {}
 
   public async record(vehicles: Vehicle[], config: AlertDispatchConfig): Promise<RecordedAlert[]> {
-    const owners = [...new Map(vehicles.map((vehicle) => [vehicle.userId, vehicle])).values()];
+    const owners = this.listOwners(vehicles);
     const quietUserIds = await this.quietLocationAlertFilter.findSuppressedUserIds(owners, config.telemetryMessage, config.type);
-    const detectedAt = config.detectedAt ?? new Date();
+    const recording: AlertRecording = {
+      config,
+      detectedAt: config.detectedAt ?? new Date(),
+      vehicleDisplayName: vehicles[0].display_name,
+    };
+    const pendingAlerts = owners.map((owner) => {
+      const isAtQuietLocation = quietUserIds.has(owner.userId);
 
-    return Promise.all(
-      owners.map((owner) => this.recordForOwner(owner, vehicles[0].display_name, quietUserIds.has(owner.userId), config, detectedAt))
-    );
+      return this.recordForOwner(owner.userId, isAtQuietLocation, recording);
+    });
+
+    return Promise.all(pendingAlerts);
   }
 
-  private async recordForOwner(
-    owner: Vehicle,
-    vehicleDisplayName: string | undefined,
-    isAtQuietLocation: boolean,
-    config: AlertDispatchConfig,
-    detectedAt: Date
-  ): Promise<RecordedAlert> {
-    const isMuted = config.type === AlertEventType.Sentry && (await this.notificationsService.isMuted(owner.userId));
-    const suppressionReason = isAtQuietLocation ? AlertSuppressionReason.QuietLocation : null;
-    const alertEventId = await this.save(owner.userId, vehicleDisplayName, isMuted, suppressionReason, config);
+  private listOwners(vehicles: Vehicle[]): Vehicle[] {
+    const vehicleByUserId = new Map<string, Vehicle>();
 
-    return { alertEventId, detectedAt, isMuted, suppressionReason, userId: owner.userId };
+    for (const vehicle of vehicles) {
+      vehicleByUserId.set(vehicle.userId, vehicle);
+    }
+
+    return [...vehicleByUserId.values()];
+  }
+
+  private async recordForOwner(userId: string, isAtQuietLocation: boolean, recording: AlertRecording): Promise<RecordedAlert> {
+    const isMuted = await this.resolveIsMuted(userId, recording.config.type);
+    const suppressionReason = isAtQuietLocation ? AlertSuppressionReason.QuietLocation : null;
+    const alertEventId = await this.save(userId, isMuted, suppressionReason, recording);
+
+    return { alertEventId, detectedAt: recording.detectedAt, isMuted, suppressionReason, userId };
+  }
+
+  private async resolveIsMuted(userId: string, type: AlertEventType): Promise<boolean> {
+    if (type !== AlertEventType.Sentry) {
+      return false;
+    }
+
+    return await this.notificationsService.isMuted(userId);
   }
 
   private async save(
     userId: string,
-    vehicleDisplayName: string | undefined,
     isMuted: boolean,
     suppressionReason: AlertSuppressionReason | null,
-    config: AlertDispatchConfig
+    recording: AlertRecording
   ): Promise<string> {
-    const { severity, telemetryMessage, type } = config;
+    const { severity, telemetryMessage, type } = recording.config;
+    const { vehicleDisplayName } = recording;
+    const { correlationId, vin } = telemetryMessage;
 
     if (suppressionReason === null) {
-      return await this.alertsService.record(userId, telemetryMessage.vin, type, severity, vehicleDisplayName, isMuted);
+      return await this.alertsService.record(userId, vin, type, severity, vehicleDisplayName, isMuted);
     }
 
-    this.logger.log(`[QUIET_LOCATION] ${type} alert for VIN ${telemetryMessage.vin} not sent to user ${userId}: vehicle at a quiet location (correlation: ${telemetryMessage.correlationId})`);
-    return await this.alertsService.recordSuppressed(userId, telemetryMessage.vin, type, severity, suppressionReason, vehicleDisplayName, isMuted);
+    this.logger.log(`[QUIET_LOCATION] ${type} alert for VIN ${vin} not sent to user ${userId}: vehicle at a quiet location (correlation: ${correlationId})`);
+    return await this.alertsService.recordSuppressed(userId, vin, type, severity, suppressionReason, vehicleDisplayName, isMuted);
   }
 }

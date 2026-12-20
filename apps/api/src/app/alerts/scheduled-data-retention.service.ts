@@ -32,7 +32,8 @@ export class ScheduledDataRetentionService {
 
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   public async purgeExpiredVehicleLocationFlags(): Promise<void> {
-    const cutoff = new Date(Date.now() - this.retentionDays * MILLISECONDS_PER_DAY);
+    const retentionMs = this.retentionDays * MILLISECONDS_PER_DAY;
+    const cutoff = new Date(Date.now() - retentionMs);
     const deletedCount = await this.vehicleLocationFlagRepository.deleteObservedBefore(cutoff);
 
     this.logger.log(`[RETENTION] Deleted ${deletedCount} vehicle location flag(s) older than ${this.retentionDays} days`);

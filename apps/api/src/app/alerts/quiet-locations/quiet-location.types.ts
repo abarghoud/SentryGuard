@@ -22,7 +22,3 @@ export interface StoredPlaceFlag {
   place: QuietPlace;
 }
 
-export interface DatedPlaceObservations {
-  observations: PlaceObservation[];
-  observedAt: Date;
-}

@@ -25,7 +25,7 @@ import {
   TELEMETRY_CONFIG,
   TESLA_API_ENDPOINTS,
 } from './telemetry-config.constants';
-import { toVehicleWithStatus } from './vehicle-with-status.util';
+import { VehicleWithStatusBuilder } from './vehicle-with-status-builder';
 import { SkippedVehicleInfo } from './skipped-telemetry-config-vehicle';
 import {
   extractErrorDetails,
@@ -114,11 +114,11 @@ export class TelemetryConfigService {
       const dbVehicles = await this.getUserVehiclesFromDB(userId);
 
       return vehicles.map((teslaVehicle) =>
-        toVehicleWithStatus(
+        new VehicleWithStatusBuilder(
           teslaVehicle,
           dbVehicles.find((dbVehicle) => dbVehicle.vin === teslaVehicle.vin),
           telemetryConfigs.get(teslaVehicle.vin)
-        )
+        ).build()
       );
     } catch (error: unknown) {
       this.logTeslaApiFailure(

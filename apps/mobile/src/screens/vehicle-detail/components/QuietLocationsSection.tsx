@@ -19,6 +19,8 @@ export function QuietLocationsSection({
   quietLocations,
   t,
 }: QuietLocationsSectionProps): JSX.Element {
+  const isBreakInSwitchDisabled = isDisabled || isBreakInExtensionLocked;
+
   return (
     <ListSection header={t('vehicle.quietLocationsSection')} footer={t('vehicle.quietLocationsFooter')}>
       <ListRow
@@ -60,7 +62,7 @@ export function QuietLocationsSection({
         accessory={
           <AppSwitch
             accessibilityLabel={t('vehicle.quietIncludesBreakIn')}
-            disabled={isDisabled || isBreakInExtensionLocked}
+            disabled={isBreakInSwitchDisabled}
             value={quietLocations.includeBreakIn}
             onValueChange={() => onToggle('includeBreakIn')}
           />

@@ -7,8 +7,9 @@ import { TelemetryMessage } from '../../telemetry/models/telemetry-message.model
 import { QuietPlace } from '../enums/quiet-place.enum';
 import type { VehicleLocationFlagRepositoryRequirements } from '../interfaces/vehicle-location-flag-repository.requirements';
 import { vehicleLocationFlagRepositoryRequirementsSymbol } from '../interfaces/vehicle-location-flag-repository.requirements';
+import { PlaceObservations } from './place-observations';
 import { StoredPlaceFlag } from './quiet-location.types';
-import { extractPlaceObservations, resolvePresentPlaces } from './vehicle-location.util';
+import { VehiclePlacePresence } from './vehicle-place-presence';
 
 @Injectable()
 export class VehicleLocationTracker implements TelemetryEventHandler {
@@ -20,21 +21,25 @@ export class VehicleLocationTracker implements TelemetryEventHandler {
   ) {}
 
   public async handle(telemetryMessage: TelemetryMessage): Promise<void> {
-    const observedAt = new Date(telemetryMessage.createdAt);
+    const observations = new PlaceObservations(telemetryMessage);
 
     try {
-      for (const observation of extractPlaceObservations(telemetryMessage)) {
-        await this.flagRepository.record(telemetryMessage.vin, observation, observedAt);
+      for (const observation of observations.list()) {
+        await this.flagRepository.record(telemetryMessage.vin, observation, observations.observedAt);
       }
     } catch (error) {
-      this.logger.warn(`[QUIET_LOCATION] Failed to store the location of VIN ${telemetryMessage.vin}: ${new CaughtError(error).describe()}`);
+      const reason = new CaughtError(error).describe();
+
+      this.logger.warn(`[QUIET_LOCATION] Failed to store the location of VIN ${telemetryMessage.vin}: ${reason}`);
     }
   }
 
   public async findPresentPlaces(telemetryMessage: TelemetryMessage): Promise<QuietPlace[]> {
-    const current = { observations: extractPlaceObservations(telemetryMessage), observedAt: new Date(telemetryMessage.createdAt) };
+    const observations = new PlaceObservations(telemetryMessage);
+    const storedFlags = await this.findStoredFlags(telemetryMessage.vin);
+    const presence = new VehiclePlacePresence(storedFlags, observations, QUIET_LOCATION_MAX_AGE_MS);
 
-    return resolvePresentPlaces(await this.findStoredFlags(telemetryMessage.vin), current, QUIET_LOCATION_MAX_AGE_MS);
+    return presence.listPresentPlaces();
   }
 
   public async forget(vin: string, places: QuietPlace[]): Promise<void> {
@@ -45,7 +50,10 @@ export class VehicleLocationTracker implements TelemetryEventHandler {
     try {
       await this.flagRepository.forget(vin, places);
     } catch (error) {
-      this.logger.error(`[QUIET_LOCATION] Failed to forget ${places.join(', ')} for VIN ${vin}: ${new CaughtError(error).describe()}`);
+      const reason = new CaughtError(error).describe();
+      const placeNames = places.join(', ');
+
+      this.logger.error(`[QUIET_LOCATION] Failed to forget ${placeNames} for VIN ${vin}: ${reason}`);
     }
   }
 
@@ -53,7 +61,9 @@ export class VehicleLocationTracker implements TelemetryEventHandler {
     try {
       return await this.flagRepository.findByVin(vin);
     } catch (error) {
-      this.logger.warn(`[QUIET_LOCATION] Failed to read the location of VIN ${vin}: ${new CaughtError(error).describe()}`);
+      const reason = new CaughtError(error).describe();
+
+      this.logger.warn(`[QUIET_LOCATION] Failed to read the location of VIN ${vin}: ${reason}`);
       return [];
     }
   }

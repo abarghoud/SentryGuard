@@ -1,6 +1,6 @@
 import { IsArray, IsString, IsBoolean, IsOptional, ValidateNested, IsEnum, IsDateString, ArrayMinSize, IsObject, Matches } from 'class-validator';
 import { Type } from 'class-transformer';
-import { QUIET_PLACE_TELEMETRY_FIELDS } from '../../alerts/quiet-locations/quiet-place.util';
+import { QUIET_PLACE_TELEMETRY_FIELDS } from '../../alerts/quiet-locations/quiet-place.config';
 
 export enum SentryModeState {
   Off = 'SentryModeStateOff',

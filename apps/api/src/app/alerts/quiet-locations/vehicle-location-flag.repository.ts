@@ -15,15 +15,12 @@ export class VehicleLocationFlagRepository implements VehicleLocationFlagReposit
   ) {}
 
   public async record(vin: string, observation: PlaceObservation, observedAt: Date): Promise<void> {
-    const flag = { is_present: observation.isPresent, observed_at: observedAt };
+    const observedValue = { is_present: observation.isPresent, observed_at: observedAt };
+    const newFlag = { ...observedValue, place: observation.place, vin };
+    const olderFlagOfThisPlace = { observed_at: LessThan(observedAt), place: observation.place, vin };
 
-    await this.flagRepository
-      .createQueryBuilder()
-      .insert()
-      .values({ ...flag, place: observation.place, vin })
-      .orIgnore()
-      .execute();
-    await this.flagRepository.update({ observed_at: LessThan(observedAt), place: observation.place, vin }, flag);
+    await this.flagRepository.createQueryBuilder().insert().values(newFlag).orIgnore().execute();
+    await this.flagRepository.update(olderFlagOfThisPlace, observedValue);
   }
 
   public async findByVin(vin: string): Promise<StoredPlaceFlag[]> {

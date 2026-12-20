@@ -191,7 +191,9 @@ export class BreakInAlertHandlerService implements TelemetryEventHandler {
     const { correlationId, vin } = telemetryMessage;
     const dueGroup = await this.detectionGroupResolver.excludeQuietOwners(telemetryMessage, group);
 
-    if (dueGroup.vehicles.length === 0 || this.isFalsePositive(vin, trigger, 'break-in counter-measures')) {
+    const hasNoOwnerLeft = dueGroup.vehicles.length === 0;
+
+    if (hasNoOwnerLeft || this.isFalsePositive(vin, trigger, 'break-in counter-measures')) {
       return;
     }
 

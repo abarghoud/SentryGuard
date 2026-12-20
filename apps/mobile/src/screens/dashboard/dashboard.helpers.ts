@@ -117,10 +117,12 @@ export function formatRelativeAlertTime(value: string, now: number, t: Translati
 }
 
 export function formatLatestAlertDetail(alert: AlertEvent, now: number, t: TranslationFunction): string {
-  const details = [alert.vehicle_display_name ?? alert.vin, formatRelativeAlertTime(alert.created_at, now, t)];
+  const vehicleName = alert.vehicle_display_name ?? alert.vin;
+  const relativeTime = formatRelativeAlertTime(alert.created_at, now, t);
   const isPaused = alert.suppression_reason === AlertSuppressionReason.QuietLocation;
+  const details = isPaused ? [vehicleName, relativeTime, t('alerts.quietLocation')] : [vehicleName, relativeTime];
 
-  return (isPaused ? [...details, t('alerts.quietLocation')] : details).join(' · ');
+  return details.join(' · ');
 }
 
 const MILLISECONDS_PER_MINUTE = 60000;

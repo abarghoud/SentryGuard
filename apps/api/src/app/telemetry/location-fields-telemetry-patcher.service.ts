@@ -3,13 +3,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { QUIET_LOCATION_RESEND_INTERVAL_SECONDS } from '../../config/quiet-location.config';
+import { SENTRY_MODE_INTERVAL_SECONDS } from '../../config/telemetry-interval.config';
 import { Vehicle } from '../../entities/vehicle.entity';
 import { QuietPlace } from '../alerts/enums/quiet-place.enum';
 import { QuietLocationOwner } from '../alerts/quiet-locations/quiet-location.types';
-import { ALL_QUIET_PLACES } from '../alerts/quiet-locations/quiet-place.util';
+import { ALL_QUIET_PLACES } from '../alerts/quiet-locations/quiet-place.config';
 import { VehicleLocationTracker } from '../alerts/quiet-locations/vehicle-location-tracker.service';
-import { buildLocationFieldPatch, listStreamedPlaces, listUnstreamedPlaces } from './location-telemetry-fields.util';
-import { resolveSentryModeIntervalSeconds } from './telemetry-interval.util';
+import { StreamedPlaces } from './streamed-places';
 import { TelemetryConfigService } from './telemetry-config.service';
 import { ConfigureTelemetryResult, LocationAwareTelemetryPatch, TelemetryFieldConfig } from './telemetry-config.types';
 
@@ -23,39 +23,56 @@ export class LocationFieldsTelemetryPatcher {
   ) {}
 
   public async patch(request: LocationAwareTelemetryPatch): Promise<ConfigureTelemetryResult | null> {
-    const streamedPlaces = request.hasMonitoring ? await this.findStreamedPlaces(request) : [];
-    const locationPatch = buildLocationFieldPatch(streamedPlaces, this.buildLocationFieldConfig());
-    const result = await this.telemetryConfigService.patchTelemetryConfig(
-      request.vin,
-      request.userId,
-      { ...request.fieldsToUpsert, ...locationPatch.fieldsToUpsert },
-      [...request.fieldsToDelete, ...locationPatch.fieldsToDelete]
-    );
+    const streamedPlaces = await this.findStreamedPlaces(request);
+    const locationFieldConfig = this.buildLocationFieldConfig();
+    const locationPatch = streamedPlaces.toFieldPatch(locationFieldConfig);
+    const fieldsToUpsert = { ...request.fieldsToUpsert, ...locationPatch.fieldsToUpsert };
+    const fieldsToDelete = [...request.fieldsToDelete, ...locationPatch.fieldsToDelete];
+    const result = await this.telemetryConfigService.patchTelemetryConfig(request.vin, request.userId, fieldsToUpsert, fieldsToDelete);
 
     if (result?.success) {
-      await this.vehicleLocationTracker.forget(request.vin, this.listPlacesToForget(request, streamedPlaces));
+      const placesToForget = this.listPlacesToForget(request, streamedPlaces);
+
+      await this.vehicleLocationTracker.forget(request.vin, placesToForget);
     }
 
     return result;
   }
 
-  private listPlacesToForget(request: LocationAwareTelemetryPatch, streamedPlaces: QuietPlace[]): QuietPlace[] {
+  private listPlacesToForget(request: LocationAwareTelemetryPatch, streamedPlaces: StreamedPlaces): QuietPlace[] {
     const isMonitoringStarting = Object.keys(request.fieldsToUpsert).length > 0;
 
-    return isMonitoringStarting ? ALL_QUIET_PLACES : listUnstreamedPlaces(streamedPlaces);
+    return isMonitoringStarting ? ALL_QUIET_PLACES : streamedPlaces.listUnstreamed();
   }
 
-  private async findStreamedPlaces(request: LocationAwareTelemetryPatch): Promise<QuietPlace[]> {
+  private async findStreamedPlaces(request: LocationAwareTelemetryPatch): Promise<StreamedPlaces> {
+    if (!request.hasMonitoring) {
+      return new StreamedPlaces([]);
+    }
+
     const owners: QuietLocationOwner[] = await this.vehicleRepository.find({
       select: { quiet_at_favorites: true, quiet_at_home: true, quiet_at_work: true, quiet_includes_break_in: true, userId: true },
       where: { vin: request.vin },
     });
-    const { pendingOwner } = request;
+    const ownersWithPendingSettings = this.applyPendingOwner(owners, request.pendingOwner);
 
-    return listStreamedPlaces(pendingOwner ? [...owners.filter((owner) => owner.userId !== pendingOwner.userId), pendingOwner] : owners);
+    return new StreamedPlaces(ownersWithPendingSettings);
+  }
+
+  private applyPendingOwner(owners: QuietLocationOwner[], pendingOwner: QuietLocationOwner | undefined): QuietLocationOwner[] {
+    if (!pendingOwner) {
+      return owners;
+    }
+
+    const otherOwners = owners.filter((owner) => owner.userId !== pendingOwner.userId);
+
+    return [...otherOwners, pendingOwner];
   }
 
   private buildLocationFieldConfig(): TelemetryFieldConfig {
-    return { interval_seconds: resolveSentryModeIntervalSeconds(), resend_interval_seconds: QUIET_LOCATION_RESEND_INTERVAL_SECONDS };
+    return {
+      interval_seconds: SENTRY_MODE_INTERVAL_SECONDS,
+      resend_interval_seconds: QUIET_LOCATION_RESEND_INTERVAL_SECONDS,
+    };
   }
 }

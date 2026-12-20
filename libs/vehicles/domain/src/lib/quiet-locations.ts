@@ -43,5 +43,9 @@ export const hasAnyQuietLocation = (quietLocations: QuietLocations): boolean =>
 
 export const isBreakInExtensionLocked = (
   quietLocations: QuietLocations
-): boolean =>
-  !hasAnyQuietLocation(quietLocations) && !quietLocations.includeBreakIn;
+): boolean => {
+  const hasNoQuietLocation = !hasAnyQuietLocation(quietLocations);
+  const isExtensionOff = !quietLocations.includeBreakIn;
+
+  return hasNoQuietLocation && isExtensionOff;
+};

@@ -4,7 +4,9 @@ const MILLISECONDS_PER_HOUR = 3_600_000;
 
 function resolvePositiveInt(envName: string, defaultValue: number): number {
   const parsed = Number(process.env[envName]);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : defaultValue;
+  const isPositiveInteger = Number.isInteger(parsed) && parsed > 0;
+
+  return isPositiveInteger ? parsed : defaultValue;
 }
 
 export const QUIET_LOCATION_MAX_AGE_MS =

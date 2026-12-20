@@ -25,6 +25,8 @@ export class BreakInDetectionGroupResolver {
       this.logger.log(`[QUIET_LOCATION] No break-in counter-measure for ${quietUserIds.size} owner(s) of VIN ${telemetryMessage.vin}: vehicle at a quiet location`);
     }
 
-    return { ...group, vehicles: group.vehicles.filter((vehicle) => !quietUserIds.has(vehicle.userId)) };
+    const vehiclesToProtect = group.vehicles.filter((vehicle) => !quietUserIds.has(vehicle.userId));
+
+    return { ...group, vehicles: vehiclesToProtect };
   }
 }

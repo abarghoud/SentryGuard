@@ -25,9 +25,7 @@ export function useQuietLocations({ onFeedback, t, vehicle }: QuietLocationsOpti
       const previous = queryClient.getQueryData<Vehicle[]>(['vehicles']);
 
       if (vehicle) {
-        queryClient.setQueryData<Vehicle[]>(['vehicles'], (current) =>
-          (current ?? []).map((entry) => (entry.vin === vehicle.vin ? { ...entry, ...toQuietLocationFields(quietLocations) } : entry))
-        );
+        queryClient.setQueryData<Vehicle[]>(['vehicles'], (current) => applyQuietLocations(current ?? [], vehicle.vin, quietLocations));
       }
 
       return { previous };
@@ -50,7 +48,11 @@ export function useQuietLocations({ onFeedback, t, vehicle }: QuietLocationsOpti
   const quietLocations = useMemo(() => readQuietLocations(vehicle ?? {}), [vehicle]);
   const isQuietBreakInExtensionLocked = useMemo(() => isBreakInExtensionLocked(quietLocations), [quietLocations]);
   const onToggleQuietLocation = useCallback(
-    (key: keyof QuietLocations) => updateQuietLocations(toggleQuietLocation(quietLocations, key)),
+    (key: keyof QuietLocations) => {
+      const toggledQuietLocations = toggleQuietLocation(quietLocations, key);
+
+      updateQuietLocations(toggledQuietLocations);
+    },
     [quietLocations, updateQuietLocations]
   );
 
@@ -62,6 +64,12 @@ export function useQuietLocations({ onFeedback, t, vehicle }: QuietLocationsOpti
   };
 }
 
+function applyQuietLocations(vehicles: Vehicle[], vin: string, quietLocations: QuietLocations): Vehicle[] {
+  const quietLocationFields = toQuietLocationFields(quietLocations);
+
+  return vehicles.map((vehicle) => (vehicle.vin === vin ? { ...vehicle, ...quietLocationFields } : vehicle));
+}
+
 async function runQuietLocationsUpdate(
   vehicle: Vehicle | undefined,
   quietLocations: QuietLocations,
@@ -71,5 +79,7 @@ async function runQuietLocationsUpdate(
     throw new Error(t('vehicle.actionRefused'));
   }
 
-  return resolveSuccessfulResponse(await updateQuietLocationsUseCase.execute(vehicle.vin, quietLocations), t);
+  const response = await updateQuietLocationsUseCase.execute(vehicle.vin, quietLocations);
+
+  return resolveSuccessfulResponse(response, t);
 }
