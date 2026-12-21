@@ -12,6 +12,7 @@ import { AuthModule } from '../auth/auth.module';
 import { ConsentModule } from '../consent/consent.module';
 import { VehicleLocationModule } from '../alerts/quiet-locations/vehicle-location.module';
 import { LocationFieldsTelemetryPatcher } from './location-fields-telemetry-patcher.service';
+import { VehicleTelemetryConfigLock } from './vehicle-telemetry-config-lock.service';
 
 @Module({
   imports: [
@@ -21,7 +22,14 @@ import { LocationFieldsTelemetryPatcher } from './location-fields-telemetry-patc
     VehicleLocationModule,
   ],
   controllers: [TelemetryConfigController, BreakInMonitoringController],
-  providers: [TelemetryConfigService, SentryModeConfigService, BreakInMonitoringConfigService, TeslaVehicleCommandService, LocationFieldsTelemetryPatcher],
+  providers: [
+    TelemetryConfigService,
+    SentryModeConfigService,
+    BreakInMonitoringConfigService,
+    TeslaVehicleCommandService,
+    LocationFieldsTelemetryPatcher,
+    VehicleTelemetryConfigLock,
+  ],
   exports: [TelemetryConfigService, SentryModeConfigService, BreakInMonitoringConfigService, TeslaVehicleCommandService, LocationFieldsTelemetryPatcher],
 })
 export class TelemetryModule {}

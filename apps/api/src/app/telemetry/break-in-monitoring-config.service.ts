@@ -69,11 +69,9 @@ export class BreakInMonitoringConfigService {
   }
 
   private async pushBreakInMonitoringFields(vehicle: Vehicle, enabled: boolean): Promise<void> {
-    const hasMonitoringLeft = enabled || vehicle.sentry_mode_monitoring_enabled;
     const result = await this.locationFieldsTelemetryPatcher.patch({
       fieldsToDelete: enabled ? [] : [...BREAK_IN_MONITORED_FIELDS],
       fieldsToUpsert: this.buildFieldsToUpsert(enabled),
-      hasMonitoring: hasMonitoringLeft,
       userId: vehicle.userId,
       vin: vehicle.vin,
     });

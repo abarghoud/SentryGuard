@@ -26,25 +26,17 @@ export class VehicleQuietLocationsConfigService {
     }
 
     const settings = this.toSettings(dto);
-    await this.streamLocationFields(vehicle, settings);
-    await this.vehicleRepository.update({ userId, vin }, settings);
+    await this.streamAndSave(vehicle, settings);
     this.logger.log(`Quiet locations updated for ${vin}: ${JSON.stringify(settings)}`);
 
     return { ...settings, success: true };
   }
 
-  private async streamLocationFields(vehicle: Vehicle, settings: QuietLocationSettings): Promise<void> {
-    const hasMonitoring = vehicle.sentry_mode_monitoring_enabled || vehicle.break_in_monitoring_enabled;
-
-    if (!hasMonitoring) {
-      return;
-    }
-
+  private async streamAndSave(vehicle: Vehicle, settings: QuietLocationSettings): Promise<void> {
     const result = await this.locationFieldsTelemetryPatcher.patch({
       fieldsToDelete: [],
       fieldsToUpsert: {},
-      hasMonitoring: true,
-      pendingOwner: { ...settings, userId: vehicle.userId },
+      ownerSettingsToSave: { ...settings, userId: vehicle.userId },
       userId: vehicle.userId,
       vin: vehicle.vin,
     });

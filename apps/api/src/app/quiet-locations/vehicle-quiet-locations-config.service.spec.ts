@@ -8,6 +8,8 @@ import { VehicleLocationFlagRepositoryRequirements } from '../alerts/interfaces/
 import { VehicleLocationTracker } from '../alerts/quiet-locations/vehicle-location-tracker.service';
 import { LocationFieldsTelemetryPatcher } from '../telemetry/location-fields-telemetry-patcher.service';
 import { TelemetryConfigService } from '../telemetry/telemetry-config.service';
+import { TelemetryConfig } from '../telemetry/telemetry-config.types';
+import { VehicleTelemetryConfigLock } from '../telemetry/vehicle-telemetry-config-lock.service';
 import { UpdateQuietLocationsResult } from './quiet-locations.types';
 import { UpdateQuietLocationsDto } from './update-quiet-locations.dto';
 import { VehicleQuietLocationsConfigService } from './vehicle-quiet-locations-config.service';
@@ -18,14 +20,15 @@ describe('The VehicleQuietLocationsConfigService class', () => {
   const fakeDto: UpdateQuietLocationsDto = { favorites: true, home: true, includeBreakIn: true, work: false };
   const expectedSettings = { quiet_at_favorites: true, quiet_at_home: true, quiet_at_work: false, quiet_includes_break_in: true };
   const locationField = { interval_seconds: 30, resend_interval_seconds: 3600 };
+  const monitoredConfig: TelemetryConfig = {
+    config: { ca: 'ca', fields: { SentryMode: { interval_seconds: 30 }, LocatedAtWork: locationField }, hostname: 'host' },
+  };
   const buildVehicle = (overrides: Partial<Vehicle> = {}): Vehicle =>
     ({
-      break_in_monitoring_enabled: false,
       quiet_at_favorites: false,
       quiet_at_home: false,
       quiet_at_work: true,
       quiet_includes_break_in: false,
-      sentry_mode_monitoring_enabled: true,
       userId: fakeUserId,
       vin: fakeVin,
       ...overrides,
@@ -34,31 +37,33 @@ describe('The VehicleQuietLocationsConfigService class', () => {
   let mockVehicleRepository: MockProxy<Repository<Vehicle>>;
   let mockTelemetryConfigService: MockProxy<TelemetryConfigService>;
   let mockVehicleLocationFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
+  let mockConfigLock: MockProxy<VehicleTelemetryConfigLock>;
   let service: VehicleQuietLocationsConfigService;
 
   beforeEach(() => {
     mockVehicleRepository = mock<Repository<Vehicle>>();
     mockVehicleRepository.find.mockResolvedValue([buildVehicle()]);
+    mockVehicleRepository.findOne.mockResolvedValue(buildVehicle());
     mockTelemetryConfigService = mock<TelemetryConfigService>();
-    mockTelemetryConfigService.patchTelemetryConfig.mockResolvedValue({ success: true });
+    mockTelemetryConfigService.checkTelemetryConfig.mockResolvedValue(monitoredConfig);
+    mockTelemetryConfigService.applyTelemetryFieldPatch.mockResolvedValue({ success: true });
     mockVehicleLocationFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
-    service = new VehicleQuietLocationsConfigService(
-      mockVehicleRepository,
-      new LocationFieldsTelemetryPatcher(
-        mockTelemetryConfigService,
-        new VehicleLocationTracker(mockVehicleLocationFlagRepository),
-        mockVehicleRepository
-      )
+    mockConfigLock = mock<VehicleTelemetryConfigLock>();
+    mockConfigLock.runExclusive.mockImplementation((_vin, task) => task());
+    const patcher = new LocationFieldsTelemetryPatcher(
+      mockTelemetryConfigService,
+      new VehicleLocationTracker(mockVehicleLocationFlagRepository),
+      mockConfigLock,
+      mockVehicleRepository
     );
+    service = new VehicleQuietLocationsConfigService(mockVehicleRepository, patcher);
   });
 
   describe('The updateQuietLocations() method', () => {
-    describe('When the vehicle belongs to the user and has telemetry configured', () => {
+    describe('When the vehicle belongs to the user and is monitored', () => {
       let result: UpdateQuietLocationsResult;
 
       beforeEach(async () => {
-        mockVehicleRepository.findOne.mockResolvedValue(buildVehicle());
-
         result = await service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
       });
 
@@ -67,12 +72,10 @@ describe('The VehicleQuietLocationsConfigService class', () => {
       });
 
       it('should stream the places the user just chose, not the ones stored before', () => {
-        expect(mockTelemetryConfigService.patchTelemetryConfig).toHaveBeenCalledWith(
-          fakeVin,
-          fakeUserId,
-          { LocatedAtFavorite: locationField, LocatedAtHome: locationField },
-          ['LocatedAtWork']
-        );
+        expect(mockTelemetryConfigService.applyTelemetryFieldPatch).toHaveBeenCalledWith(fakeVin, fakeUserId, monitoredConfig, {
+          fieldsToDelete: ['LocatedAtWork'],
+          fieldsToUpsert: { LocatedAtFavorite: locationField, LocatedAtHome: locationField },
+        });
       });
 
       it('should forget the place that is no longer streamed', () => {
@@ -83,6 +86,10 @@ describe('The VehicleQuietLocationsConfigService class', () => {
         expect(mockVehicleRepository.update).toHaveBeenCalledWith({ userId: fakeUserId, vin: fakeVin }, expectedSettings);
       });
 
+      it('should push and save while holding the lock of the vehicle, so two owners never overwrite each other', () => {
+        expect(mockConfigLock.runExclusive).toHaveBeenCalledWith(fakeVin, expect.any(Function));
+      });
+
       it('should return the saved settings', () => {
         expect(result).toStrictEqual({ ...expectedSettings, success: true });
       });
@@ -90,19 +97,16 @@ describe('The VehicleQuietLocationsConfigService class', () => {
 
     describe('When another owner of the vehicle still pauses alerts at work', () => {
       beforeEach(async () => {
-        mockVehicleRepository.findOne.mockResolvedValue(buildVehicle());
         mockVehicleRepository.find.mockResolvedValue([buildVehicle(), buildVehicle({ userId: 'user-456' })]);
 
         await service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
       });
 
       it('should keep streaming the work flag', () => {
-        expect(mockTelemetryConfigService.patchTelemetryConfig).toHaveBeenCalledWith(
-          fakeVin,
-          fakeUserId,
-          { LocatedAtFavorite: locationField, LocatedAtHome: locationField, LocatedAtWork: locationField },
-          []
-        );
+        expect(mockTelemetryConfigService.applyTelemetryFieldPatch).toHaveBeenCalledWith(fakeVin, fakeUserId, monitoredConfig, {
+          fieldsToDelete: [],
+          fieldsToUpsert: { LocatedAtFavorite: locationField, LocatedAtHome: locationField, LocatedAtWork: locationField },
+        });
       });
 
       it('should not forget any place', () => {
@@ -110,27 +114,15 @@ describe('The VehicleQuietLocationsConfigService class', () => {
       });
     });
 
-    describe('When only break-in monitoring is configured', () => {
-      beforeEach(async () => {
-        mockVehicleRepository.findOne.mockResolvedValue(buildVehicle({ break_in_monitoring_enabled: true, sentry_mode_monitoring_enabled: false }));
-
-        await service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
-      });
-
-      it('should stream the location fields', () => {
-        expect(mockTelemetryConfigService.patchTelemetryConfig).toHaveBeenCalled();
-      });
-    });
-
     describe('When the vehicle has no telemetry configured', () => {
       beforeEach(async () => {
-        mockVehicleRepository.findOne.mockResolvedValue(buildVehicle({ sentry_mode_monitoring_enabled: false }));
+        mockTelemetryConfigService.checkTelemetryConfig.mockResolvedValue({ config: null });
 
         await service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
       });
 
       it('should not create a telemetry configuration', () => {
-        expect(mockTelemetryConfigService.patchTelemetryConfig).not.toHaveBeenCalled();
+        expect(mockTelemetryConfigService.applyTelemetryFieldPatch).not.toHaveBeenCalled();
       });
 
       it('should still save the settings', () => {
@@ -138,12 +130,36 @@ describe('The VehicleQuietLocationsConfigService class', () => {
       });
     });
 
+    describe('When the current configuration of the vehicle cannot be read', () => {
+      let act: () => Promise<UpdateQuietLocationsResult>;
+
+      beforeEach(() => {
+        mockTelemetryConfigService.checkTelemetryConfig.mockResolvedValue(null);
+        act = () => service.updateQuietLocations(fakeUserId, fakeVin, { favorites: false, home: false, includeBreakIn: false, work: false });
+      });
+
+      it('should throw a bad gateway exception', async () => {
+        await expect(act()).rejects.toThrow(BadGatewayException);
+      });
+
+      it('should neither push nor delete anything at Tesla, so the monitoring of the vehicle is left untouched', async () => {
+        await act().catch(() => undefined);
+
+        expect(mockTelemetryConfigService.applyTelemetryFieldPatch).not.toHaveBeenCalled();
+      });
+
+      it('should not save the settings', async () => {
+        await act().catch(() => undefined);
+
+        expect(mockVehicleRepository.update).not.toHaveBeenCalled();
+      });
+    });
+
     describe('When Tesla rejects the telemetry configuration', () => {
       let act: () => Promise<UpdateQuietLocationsResult>;
 
       beforeEach(() => {
-        mockVehicleRepository.findOne.mockResolvedValue(buildVehicle());
-        mockTelemetryConfigService.patchTelemetryConfig.mockResolvedValue(null);
+        mockTelemetryConfigService.applyTelemetryFieldPatch.mockResolvedValue(null);
         act = () => service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
       });
 
@@ -152,7 +168,8 @@ describe('The VehicleQuietLocationsConfigService class', () => {
       });
 
       it('should not save the settings', async () => {
-        await expect(act()).rejects.toThrow();
+        await act().catch(() => undefined);
+
         expect(mockVehicleRepository.update).not.toHaveBeenCalled();
       });
     });
@@ -170,8 +187,8 @@ describe('The VehicleQuietLocationsConfigService class', () => {
         expect(result).toStrictEqual({ success: false });
       });
 
-      it('should not push anything to Tesla', () => {
-        expect(mockTelemetryConfigService.patchTelemetryConfig).not.toHaveBeenCalled();
+      it('should not read anything from Tesla', () => {
+        expect(mockTelemetryConfigService.checkTelemetryConfig).not.toHaveBeenCalled();
       });
     });
   });

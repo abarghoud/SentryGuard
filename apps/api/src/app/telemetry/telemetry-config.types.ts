@@ -19,8 +19,7 @@ export interface TelemetryFieldPatch {
 }
 
 export interface LocationAwareTelemetryPatch extends TelemetryFieldPatch {
-  hasMonitoring: boolean;
-  pendingOwner?: QuietLocationOwner;
+  ownerSettingsToSave?: QuietLocationOwner;
   userId: string;
   vin: string;
 }

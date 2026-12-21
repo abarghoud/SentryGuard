@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { TelemetryConfigService } from './telemetry-config.service';
+import { ConfigureTelemetryResult } from './telemetry-config.types';
 import { AccessTokenService } from '../auth/services/access-token.service';
 import { AuthService } from '../auth/auth.service';
 import { TeslaPartnerAuthService } from '../auth/tesla-partner-auth.service';
@@ -199,7 +200,7 @@ describe('TelemetryConfigService', () => {
     });
   });
 
-  describe('When a revoked token propagates through patchTelemetryConfig', () => {
+  describe('When a revoked token propagates through applyTelemetryFieldPatch', () => {
     const userId = 'test-user-id';
     const vin = 'VIN123';
     let errorSpy: jest.SpyInstance;
@@ -209,13 +210,13 @@ describe('TelemetryConfigService', () => {
       mockAuthService.invalidateUserTokens.mockResolvedValue(undefined);
       errorSpy = jest.spyOn(service['logger'], 'error').mockImplementation();
       jest.spyOn(service['logger'], 'warn').mockImplementation();
-      mockAxiosInstance.get.mockRejectedValue({
+      mockAxiosInstance.post.mockRejectedValue({
         isAxiosError: true,
         message: 'Request failed with status code 401',
         response: { status: 401, data: { error: 'token revoked' } },
       });
 
-      await service.patchTelemetryConfig(vin, userId, { SentryMode: { interval_seconds: 30 } });
+      await service.applyTelemetryFieldPatch(vin, userId, { config: null }, { fieldsToDelete: [], fieldsToUpsert: { SentryMode: { interval_seconds: 30 } } });
     });
 
     afterEach(() => {
@@ -604,152 +605,189 @@ describe('TelemetryConfigService', () => {
       expect(loggerSpy).toHaveBeenCalled();
       loggerSpy.mockRestore();
     });
+
+    describe('When Tesla answers that the vehicle has no configuration', () => {
+      beforeEach(() => {
+        mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue('user-access-token');
+      });
+
+      it('should report an absent configuration for a 404, not an unreadable one', async () => {
+        mockAxiosInstance.get.mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } });
+
+        const result = await service.checkTelemetryConfig('VIN123', 'test-user-id');
+
+        expect(result).toStrictEqual({ config: null });
+      });
+
+      it('should report an absent configuration for an empty response', async () => {
+        mockAxiosInstance.get.mockResolvedValueOnce({ data: { response: null } });
+
+        const result = await service.checkTelemetryConfig('VIN123', 'test-user-id');
+
+        expect(result).toStrictEqual({ config: null });
+      });
+    });
   });
 
+  describe('The HTTP client', () => {
+    it('should bound every Tesla request to 15 seconds, so a stalled request never holds the lock of a vehicle', () => {
+      new TelemetryConfigService(mockAccessTokenService as never, mockAuthService as never, mockPartnerAuthService as never, mockVehicleRepository as never);
 
-  describe('deleteTelemetryConfig', () => {
-    it('should delete telemetry config successfully', async () => {
-      const vin = 'VIN123';
-      const userId = 'test-user-id';
-      const userToken = 'user-access-token';
+      expect(mockedAxios.create).toHaveBeenCalledWith(expect.objectContaining({ timeout: 15_000 }));
+    });
+  });
 
-      mockVehicleRepository.findOne.mockResolvedValueOnce(null);
-      mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue(userToken);
-      mockAxiosInstance.delete.mockResolvedValueOnce({
-        data: { success: true },
-      });
+  describe('The applyTelemetryFieldPatch() method', () => {
+    const vin = 'VIN123';
+    const userId = 'test-user-id';
+    const currentConfig = {
+      config: { ca: 'ca', fields: { CenterDisplay: { interval_seconds: 30 }, SentryMode: { interval_seconds: 30 } }, hostname: 'host' },
+    };
 
-      const updateSpy = jest
-        .spyOn(service, 'updateVehicleTelemetryStatus')
-        .mockResolvedValue(undefined);
-
-      const result = await service.deleteTelemetryConfig(vin, userId);
-
-      expect(result).toEqual({
-        success: true,
-        message: 'Telemetry configuration deleted successfully',
-      });
-      expect(mockAxiosInstance.delete).toHaveBeenCalledWith(
-        `/api/1/vehicles/${vin}/fleet_telemetry_config`,
-        expect.objectContaining({
-          headers: { Authorization: 'Bearer user-access-token' },
-        })
-      );
-      expect(updateSpy).toHaveBeenCalledWith(userId, vin, false);
+    beforeEach(() => {
+      mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue('user-access-token');
+      mockAxiosInstance.post.mockReset();
+      mockAxiosInstance.delete.mockReset();
+      mockVehicleRepository.findOne.mockReset();
     });
 
-    it('should only patch out SentryMode if break_in_monitoring_enabled is true', async () => {
-      const vin = 'VIN123';
-      const userId = 'test-user-id';
-      const vehicle = { vin, userId, break_in_monitoring_enabled: true };
+    describe('When fields remain after the patch', () => {
+      beforeEach(async () => {
+        mockAxiosInstance.post.mockResolvedValueOnce({ data: { response: { updated_vehicles: 1 } } });
 
-      mockVehicleRepository.findOne.mockResolvedValueOnce(vehicle);
-
-      const patchSpy = jest
-        .spyOn(service, 'patchTelemetryConfig')
-        .mockResolvedValueOnce({ success: true });
-
-      const updateSpy = jest
-        .spyOn(service, 'updateVehicleTelemetryStatus')
-        .mockResolvedValueOnce(undefined);
-
-      const result = await service.deleteTelemetryConfig(vin, userId);
-
-      expect(result).toEqual({
-        success: true,
-        message: 'Telemetry configuration deleted successfully',
+        await service.applyTelemetryFieldPatch(vin, userId, currentConfig, {
+          fieldsToDelete: ['CenterDisplay'],
+          fieldsToUpsert: { LocatedAtHome: { interval_seconds: 30, resend_interval_seconds: 3600 } },
+        });
       });
-      expect(patchSpy).toHaveBeenCalledWith(
-        vin,
-        userId,
-        {},
-        ['SentryMode']
-      );
-      expect(mockAxiosInstance.delete).not.toHaveBeenCalled();
-      expect(updateSpy).toHaveBeenCalledWith(userId, vin, false);
+
+      it('should push the current configuration with the fields added and removed', () => {
+        expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+          '/api/1/vehicles/fleet_telemetry_config',
+          {
+            config: {
+              ca: 'ca',
+              fields: { LocatedAtHome: { interval_seconds: 30, resend_interval_seconds: 3600 }, SentryMode: { interval_seconds: 30 } },
+              hostname: 'host',
+            },
+            vins: [vin],
+          },
+          expect.anything()
+        );
+      });
     });
 
-    it('should handle 404 error gracefully (config already deleted)', async () => {
-      const vin = 'VIN123';
-      const userId = 'test-user-id';
-      const userToken = 'user-access-token';
+    describe('When no field remains after the patch', () => {
+      const lastFields = { fieldsToDelete: ['CenterDisplay', 'SentryMode'], fieldsToUpsert: {} };
+      const applyPatch = async (): Promise<ConfigureTelemetryResult | null> =>
+        await service.applyTelemetryFieldPatch(vin, userId, currentConfig, lastFields);
 
-      mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue(userToken);
-      mockAxiosInstance.delete.mockRejectedValueOnce({
-        isAxiosError: true,
-        response: { status: 404 },
-        message: 'Not Found',
+      afterEach(() => {
+        jest.restoreAllMocks();
       });
 
-      const updateSpy = jest
-        .spyOn(service, 'updateVehicleTelemetryStatus')
-        .mockResolvedValue(undefined);
+      describe('When Tesla deletes the configuration', () => {
+        let result: ConfigureTelemetryResult | null;
 
-      const loggerSpy = jest
-        .spyOn(service['logger'], 'log')
-        .mockImplementation();
+        beforeEach(async () => {
+          mockAxiosInstance.delete.mockResolvedValueOnce({ data: {} });
 
-      const result = await service.deleteTelemetryConfig(vin, userId);
+          result = await applyPatch();
+        });
 
-      expect(result).toEqual({
-        success: true,
-        message: 'No telemetry configuration found (already deleted)',
-      });
-      expect(updateSpy).toHaveBeenCalledWith(userId, vin, false);
-      expect(loggerSpy).toHaveBeenCalledWith(
-        `ℹ️ No configuration found for ${vin} (already deleted)`
-      );
-      loggerSpy.mockRestore();
-    });
+        it('should delete the configuration of the vehicle with the token of the user', () => {
+          expect(mockAxiosInstance.delete).toHaveBeenCalledWith(`/api/1/vehicles/${vin}/fleet_telemetry_config`, {
+            headers: { Authorization: 'Bearer user-access-token' },
+          });
+        });
 
-    it('should return error on API failure', async () => {
-      const vin = 'VIN123';
-      const userId = 'test-user-id';
-      const userToken = 'user-access-token';
+        it('should not push an empty configuration', () => {
+          expect(mockAxiosInstance.post).not.toHaveBeenCalled();
+        });
 
-      mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue(userToken);
-      mockAxiosInstance.delete.mockRejectedValueOnce({
-        isAxiosError: true,
-        response: { status: 500, data: { error: 'Internal Server Error' } },
-        message: 'Server Error',
+        it('should succeed', () => {
+          expect(result).toStrictEqual({ skippedVehicle: null, success: true });
+        });
       });
 
-      const loggerSpy = jest
-        .spyOn(service['logger'], 'error')
-        .mockImplementation();
+      describe('When Tesla answers that the configuration is already gone', () => {
+        let result: ConfigureTelemetryResult | null;
 
-      const result = await service.deleteTelemetryConfig(vin, userId);
+        beforeEach(async () => {
+          mockAxiosInstance.delete.mockRejectedValueOnce({ isAxiosError: true, message: 'Not Found', response: { status: 404 } });
 
-      expect(result).toEqual({
-        success: false,
-        message: 'Error deleting telemetry configuration',
+          result = await applyPatch();
+        });
+
+        it('should succeed', () => {
+          expect(result).toStrictEqual({ skippedVehicle: null, success: true });
+        });
       });
-      expect(loggerSpy).toHaveBeenCalledWith(
-        `❌ Error deleting config for ${vin}:`,
-        { error: 'Internal Server Error' }
-      );
-      loggerSpy.mockRestore();
-    });
 
-    it('should handle unauthorized error without raising an error log', async () => {
-      const vin = 'VIN123';
-      const userId = 'test-user-id';
+      describe('When Tesla fails to delete the configuration', () => {
+        let result: ConfigureTelemetryResult | null;
+        let errorSpy: jest.SpyInstance;
 
-      mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue(null);
+        beforeEach(async () => {
+          errorSpy = jest.spyOn(service['logger'], 'error').mockImplementation();
+          mockAxiosInstance.delete.mockRejectedValueOnce({
+            isAxiosError: true,
+            message: 'Server Error',
+            response: { data: { error: 'Internal Server Error' }, status: 500 },
+          });
 
-      const errorSpy = jest.spyOn(service['logger'], 'error').mockImplementation();
-      const warnSpy = jest.spyOn(service['logger'], 'warn').mockImplementation();
+          result = await applyPatch();
+        });
 
-      const result = await service.deleteTelemetryConfig(vin, userId);
+        it('should fail, so the caller does not report the monitoring as removed', () => {
+          expect(result).toBeNull();
+        });
 
-      expect(result).toEqual({
-        success: false,
-        message: 'Error deleting telemetry configuration',
+        it('should log the failure', () => {
+          expect(errorSpy).toHaveBeenCalledWith(`❌ Error deleting config for ${vin}:`, { error: 'Internal Server Error' });
+        });
       });
-      expect(errorSpy).not.toHaveBeenCalled();
-      expect(warnSpy).toHaveBeenCalled();
-      errorSpy.mockRestore();
-      warnSpy.mockRestore();
+
+      describe('When the user has no valid token', () => {
+        let result: ConfigureTelemetryResult | null;
+        let errorSpy: jest.SpyInstance;
+
+        beforeEach(async () => {
+          errorSpy = jest.spyOn(service['logger'], 'error').mockImplementation();
+          jest.spyOn(service['logger'], 'warn').mockImplementation();
+          mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue(null);
+
+          result = await applyPatch();
+        });
+
+        it('should fail', () => {
+          expect(result).toBeNull();
+        });
+
+        it('should not log at error level', () => {
+          expect(errorSpy).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('When the Tesla token has been revoked', () => {
+        let result: ConfigureTelemetryResult | null;
+
+        beforeEach(async () => {
+          jest.spyOn(service['logger'], 'warn').mockImplementation();
+          mockAuthService.invalidateUserTokens.mockResolvedValue(undefined);
+          mockAxiosInstance.delete.mockRejectedValueOnce({ isAxiosError: true, response: { data: { error: 'token revoked' }, status: 401 } });
+
+          result = await applyPatch();
+        });
+
+        it('should fail', () => {
+          expect(result).toBeNull();
+        });
+
+        it('should invalidate the tokens of the user', () => {
+          expect(mockAuthService.invalidateUserTokens).toHaveBeenCalledWith(userId);
+        });
+      });
     });
   });
 
@@ -813,40 +851,6 @@ describe('TelemetryConfigService', () => {
 
         try {
           await service.checkTelemetryConfig(vin, userId);
-        } catch {
-          // Expected TokenRevokedException
-        }
-
-        expect(loggerWarnSpy).toHaveBeenCalledWith(
-          expect.stringContaining('Detected revoked Tesla token')
-        );
-        expect(mockAuthService.invalidateUserTokens).toHaveBeenCalledWith(userId);
-
-        loggerWarnSpy.mockRestore();
-      });
-    });
-
-    describe('deleteTelemetryConfig with revoked token', () => {
-      it('should call invalidateUserTokens when token is revoked', async () => {
-        const vin = 'VIN123';
-        const userId = 'test-user-id';
-        const revokedTokenError = {
-          isAxiosError: true,
-          response: {
-            status: 401,
-            data: { error: 'token revoked' },
-          },
-        };
-
-        mockAccessTokenService.getAccessTokenForUserId.mockResolvedValue('revoked-token');
-        mockAxiosInstance.delete.mockRejectedValue(revokedTokenError);
-
-        const loggerWarnSpy = jest
-          .spyOn(service['logger'], 'warn')
-          .mockImplementation();
-
-        try {
-          await service.deleteTelemetryConfig(vin, userId);
         } catch {
           // Expected TokenRevokedException
         }

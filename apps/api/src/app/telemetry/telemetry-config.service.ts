@@ -12,7 +12,7 @@ import {
   FleetTelemetryConfigResponse,
   TelemetryConfig,
   TelemetryConfigRequest,
-  TelemetryFieldConfig,
+  TelemetryFieldPatch,
   TeslaApiResponse,
   TeslaVehicle,
   TeslaVehicleWithStatus,
@@ -34,6 +34,7 @@ import {
   isVehicleUnreachableError,
 } from './telemetry-config.helpers';
 import { TokenRevokedException } from '../../common/exceptions/token-revoked.exception';
+import { TESLA_TELEMETRY_CONFIG_HTTP_TIMEOUT_MS } from '../../config/tesla-http-timeout.config';
 import {
   createTeslaProxyHttpsAgent,
   resolveTeslaProxyBaseUrl,
@@ -46,6 +47,7 @@ export class TelemetryConfigService {
   private readonly teslaApi = axios.create({
     baseURL: resolveTeslaProxyBaseUrl(),
     httpsAgent: createTeslaProxyHttpsAgent(),
+    timeout: TESLA_TELEMETRY_CONFIG_HTTP_TIMEOUT_MS,
   });
 
   constructor(
@@ -172,42 +174,29 @@ export class TelemetryConfigService {
     });
   }
 
-  async patchTelemetryConfig(
+  async applyTelemetryFieldPatch(
     vin: string,
     userId: string,
-    fieldsToUpsert: Partial<Record<string, TelemetryFieldConfig>>,
-    fieldsToDelete: string[] = []
+    currentConfig: TelemetryConfig,
+    { fieldsToDelete, fieldsToUpsert }: TelemetryFieldPatch
   ): Promise<ConfigureTelemetryResult | null> {
     try {
-      const currentConfig = await this.checkTelemetryConfig(vin, userId);
-
-      const configPayload: NonNullable<TelemetryConfig['config']> = currentConfig?.config ? { ...currentConfig.config } : {
+      const configPayload: NonNullable<TelemetryConfig['config']> = currentConfig.config ? { ...currentConfig.config, fields: { ...currentConfig.config.fields } } : {
         ca: process.env.LETS_ENCRYPT_CERTIFICATE ? Buffer.from(process.env.LETS_ENCRYPT_CERTIFICATE, 'base64').toString('utf8') : '',
         hostname: process.env.TESLA_FLEET_TELEMETRY_SERVER_HOSTNAME || '',
         port: TELEMETRY_CONFIG.PORT,
         fields: {},
       };
 
-      if (!configPayload.fields) {
-        configPayload.fields = {};
-      }
-
-      for (const [field, value] of Object.entries(fieldsToUpsert)) {
-        if (value !== undefined) {
-          configPayload.fields[field] = value;
-        }
-      }
+      Object.assign(configPayload.fields, fieldsToUpsert);
 
       for (const field of fieldsToDelete) {
         delete configPayload.fields[field];
       }
 
-      if (Object.keys(configPayload.fields).length === 0) {
-        await this.deleteTelemetryConfig(vin, userId, true);
-        return { success: true, skippedVehicle: null, response: { response: {} } } as unknown as ConfigureTelemetryResult;
-      }
+      const hasNoFieldLeft = Object.keys(configPayload.fields).length === 0;
 
-      return await this.pushTelemetryConfig(vin, userId, configPayload);
+      return hasNoFieldLeft ? await this.deleteWholeConfig(vin, userId) : await this.pushTelemetryConfig(vin, userId, configPayload);
     } catch (error: unknown) {
       this.logTeslaApiFailure(`Error patching telemetry config for ${vin}:`, error);
       return null;
@@ -243,9 +232,9 @@ export class TelemetryConfigService {
         }
       );
 
-      const telemetryConfig = response.data.response;
+      const telemetryConfig = response.data.response ?? { config: null };
 
-      if (telemetryConfig && telemetryConfig.key_paired === false) {
+      if (telemetryConfig.key_paired === false) {
         try {
           const fleetStatusResponse = await this.teslaApi.post<TeslaApiResponse<{ vehicle_info?: Record<string, { vehicle_command_protocol_required?: boolean }> }>>(
             TESLA_API_ENDPOINTS.FLEET_STATUS,
@@ -273,6 +262,10 @@ export class TelemetryConfigService {
       this.logger.debug(`Config for ${vin}:`, telemetryConfig);
       return telemetryConfig;
     } catch (error: unknown) {
+      if (is404Error(error)) {
+        return { config: null };
+      }
+
       this.logTeslaApiFailure(
         ERROR_MESSAGES.ERROR_CHECKING_CONFIG(vin),
         error
@@ -284,115 +277,55 @@ export class TelemetryConfigService {
     }
   }
 
-  async deleteTelemetryConfig(
-    vin: string,
-    userId: string,
-    forceDeleteAll = false
-  ): Promise<DeleteTelemetryConfigResponse> {
-    try {
-      const vehicle = await this.vehicleRepository.findOne({
-        where: { userId, vin },
-      });
-
-      if (!forceDeleteAll && vehicle?.break_in_monitoring_enabled) {
-        const result = await this.patchTelemetryConfig(
-          vin,
-          userId,
-          {},
-          ['SentryMode']
-        );
-
-        if (result?.success) {
-          await this.updateVehicleTelemetryStatus(userId, vin, false);
-          return {
-            success: true,
-            message: SUCCESS_MESSAGES.CONFIG_DELETED_SUCCESSFULLY,
-          };
-        }
-      }
-
-      const accessToken = await this.getAccessToken(userId);
-
-      await this.teslaApi.delete(
-        TESLA_API_ENDPOINTS.VEHICLE_TELEMETRY_CONFIG(vin),
-        {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        }
-      );
-
-      await this.updateVehicleTelemetryStatus(userId, vin, false);
-
-      this.logger.log(SUCCESS_MESSAGES.CONFIG_DELETED(vin));
-
-      return {
-        success: true,
-        message: SUCCESS_MESSAGES.CONFIG_DELETED_SUCCESSFULLY,
-      };
-    } catch (error: unknown) {
-      if (is404Error(error)) {
-        this.logger.log(INFO_MESSAGES.NO_CONFIG_FOUND(vin));
-
-        await this.updateVehicleTelemetryStatus(userId, vin, false);
-
-        return {
-          success: true,
-          message: INFO_MESSAGES.NO_CONFIG_FOUND_ALREADY_DELETED,
-        };
-      }
-
-      await this.handleTokenRevocation(userId, error);
-
-      this.logTeslaApiFailure(
-        ERROR_MESSAGES.ERROR_DELETING_CONFIG(vin),
-        error
-      );
-
-      return {
-        success: false,
-        message: GENERIC_ERROR_MESSAGES.ERROR_DELETING_TELEMETRY,
-      };
-    }
-  }
-
   async deleteTelemetryConfigWithPartnerToken(
     vin: string
   ): Promise<DeleteTelemetryConfigResponse> {
     try {
       const partnerToken = await this.partnerAuthService.getPartnerToken();
+      const message = await this.requestConfigDeletion(vin, partnerToken);
 
-      await this.teslaApi.delete(
-        TESLA_API_ENDPOINTS.VEHICLE_TELEMETRY_CONFIG(vin),
-        {
-          headers: { Authorization: `Bearer ${partnerToken}` },
-        }
-      );
-
-      this.logger.log(SUCCESS_MESSAGES.CONFIG_DELETED(vin));
-
-      return {
-        success: true,
-        message: SUCCESS_MESSAGES.CONFIG_DELETED_SUCCESSFULLY,
-      };
+      return { success: true, message };
     } catch (error: unknown) {
-      if (is404Error(error)) {
-        this.logger.log(INFO_MESSAGES.NO_CONFIG_FOUND(vin));
+      this.logTeslaApiFailure(ERROR_MESSAGES.ERROR_DELETING_CONFIG(vin), error);
 
-        return {
-          success: true,
-          message: INFO_MESSAGES.NO_CONFIG_FOUND_ALREADY_DELETED,
-        };
+      return { success: false, message: GENERIC_ERROR_MESSAGES.ERROR_DELETING_TELEMETRY };
+    }
+  }
+
+  private async deleteWholeConfig(vin: string, userId: string): Promise<ConfigureTelemetryResult | null> {
+    try {
+      const accessToken = await this.getAccessToken(userId);
+
+      await this.requestConfigDeletion(vin, accessToken);
+
+      return { success: true, skippedVehicle: null };
+    } catch (error: unknown) {
+      this.logTeslaApiFailure(ERROR_MESSAGES.ERROR_DELETING_CONFIG(vin), error);
+
+      await this.handleTokenRevocation(userId, error);
+
+      return null;
+    }
+  }
+
+  private async requestConfigDeletion(vin: string, bearerToken: string): Promise<string> {
+    try {
+      await this.teslaApi.delete(TESLA_API_ENDPOINTS.VEHICLE_TELEMETRY_CONFIG(vin), {
+        headers: { Authorization: `Bearer ${bearerToken}` },
+      });
+    } catch (error: unknown) {
+      if (!is404Error(error)) {
+        throw error;
       }
 
-      this.logTeslaApiFailure(
-        ERROR_MESSAGES.ERROR_DELETING_CONFIG(vin),
-        error
-      );
+      this.logger.log(INFO_MESSAGES.NO_CONFIG_FOUND(vin));
 
-      return {
-        success: false,
-        message: GENERIC_ERROR_MESSAGES.ERROR_DELETING_TELEMETRY,
-      };
+      return INFO_MESSAGES.NO_CONFIG_FOUND_ALREADY_DELETED;
     }
+
+    this.logger.log(SUCCESS_MESSAGES.CONFIG_DELETED(vin));
+
+    return SUCCESS_MESSAGES.CONFIG_DELETED_SUCCESSFULLY;
   }
 
 
