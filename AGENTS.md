@@ -35,7 +35,7 @@ Nx monorepo — Tesla vehicle monitoring with Telegram + mobile-push alerts and 
 | `apps/mobile` | Expo SDK 58 / React Native 0.88 (iOS, Android, Expo Web) | 8081 / 3002 | Jest (node env) |
 | `libs/beta/domain` | `@sentryguard/beta-domain` — Tesla scopes + error codes | — | Jest |
 | `libs/telegram/domain` | `@sentryguard/telegram-domain` — Telegram-linking use-cases (mobile) | — | Jest |
-| `libs/vehicles/domain` | `@sentryguard/vehicles-domain` — vehicle rules (break-in detection settings, mobile) | — | Jest |
+| `libs/vehicles/domain` | `@sentryguard/vehicles-domain` — vehicle rules (break-in detection settings, quiet locations, mobile) | — | Jest |
 
 Infra images: `fleet-telemetry/` (Tesla telemetry TLS ingest → Kafka) and `vehicle-command-proxy/` (signs Tesla commands). Lib resolution uses Yarn workspaces + TS `customConditions` (no `paths` in `tsconfig.base.json`).
 
@@ -123,10 +123,10 @@ apps/api/src/
 │   ├── redirect/           # Tesla deep-link bounce page
 │   ├── tesla-public-key/   # Serves Tesla Fleet public key
 │   └── shared/             # RetryManager
-├── entities/               # 13 TypeORM entities (user, vehicle, telegram-config, user-consent,
+├── entities/               # 14 TypeORM entities (user, vehicle, telegram-config, user-consent,
 │                           #   user-session, push-device-token, notification-preferences,
 │                           #   alert-event, feature-announcement, user-dismissed-announcement, waitlist,
-│                           #   supporter, late-sentry-detection)
+│                           #   supporter, late-sentry-detection, vehicle-location-flag)
 ├── config/                 # Centralized configs (throttle, database, pino, oci-logging, cron, lock-keys)
 ├── common/                 # Exceptions, guards, interceptors, services (distributed-lock), utils (crypto)
 └── migrations/
@@ -159,6 +159,7 @@ Not Expo Router — uses `@react-navigation` (bottom tabs: Dashboard / Alerts / 
 - **Telemetry flow**: fleet-telemetry server → Kafka (**JSON**, not protobuf at the API) → `TelemetryMessageHandlerService` (class-validator) → sentry/break-in handlers → `VehicleAlertNotifierService` fan-out.
 - **Dual-channel notifications**: Telegram (`TelegramService`, mute enforced) **and** Expo mobile push (`NotificationsService` → exp.host). Devices via `NotificationsController`. Telegram sends are paced per chat (`TelegramChatThrottle`: 1 message/s, wait at most 2 s, then the sweep or `RetryManager` retries; break-in alerts wait their turn for the whole 11 s budget; a 429 holds the chat for `retry_after`, is waited out within the budget and skips the fresh-connection retry).
 - **Sentry Panic**: the vehicle alarm (`SentryModeState.Panic`) alerts at once as a critical `panic` alert with its own "alarm triggered" texts, handled like a break-in otherwise (critical push, break-in sound, Telegram priority, break-in mute rules), never grouped, no counter-measure. A late Panic (backlog, not a lagging clock) goes out as a regular warning dated with the vehicle time. Mobile labels it via `alerts.event.panic.*`.
+- **Quiet locations**: per user and vehicle (`PATCH /vehicles/:vin/quiet-locations`, mobile app only), alerts are paused while the car is at Home, Work or a Favorite of its navigation. `LocatedAtHome/Work/Favorite` are streamed only for the places an owner enabled (`LocationFieldsTelemetryPatcher`, with `resend_interval_seconds`; it decides from the vehicle's current Tesla configuration, fails when that cannot be read, and runs under a per-VIN lock), stored per VIN and place in `vehicle_location_flags` (`VehicleLocationTracker`; older than 24 h or reset = unknown, and unknown never pauses). `UserAlertRecorder` records an alert that is not sent with its `suppression_reason` (`quiet_location`, or `muted` for a Sentry alert of a muted user) and never queues it; Sentry always, break-in only with `quiet_includes_break_in`, which also removes that owner from the counter-measures (`BreakInDetectionGroupResolver`); a Panic (vehicle alarm) is never paused.
 - **Late Sentry events**: an `Aware` whose `createdAt` is over 5 min old (`SENTRY_ALERT_MAX_EVENT_AGE_SECONDS`) sends no alert; it goes to `late_sentry_detections` and `LateSentrySummaryScheduler` claims (5 min lease) and sends one summary per vehicle (push + Telegram, Paris time, one `sent` `AlertEvent` per owner for the history) once the vehicle has been quiet for 60 s, deleting the rows only after the notices ran. An old `Aware` arriving at the vehicle's live pace (`SentryAwarePaceTracker`) is a lagging clock, not a backlog, and alerts at once. Real-time `Aware` and break-ins are never grouped.
 - **Break-in detection**: every `CenterDisplay = Lock` notifies the owners after 5 s unless owner activity (`Accessory`/`On`/`Driving`) shows up; a `Lock` received while Sentry Mode is on (`Idle`/`Armed`) is ignored. The offensive response and auto-Sentry follow per-vehicle settings: a reaction delay (3–60 s, default 5) and, with `repeated_pulls` sensitivity, only the second `Lock` within 60 s. Settings via `PATCH /vehicles/:vin/break-in-detection`, exposed in the mobile app only.
 - **Offensive response**: on a confirmed break-in, `AlertsOffensiveResponseService` → `TeslaVehicleCommandService` sends `honk_horn`/`remote_boombox` through the vehicle-command proxy (`TESLA_API_BASE_URL`), gated on the `vehicle_cmds` scope.

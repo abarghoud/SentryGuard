@@ -28,6 +28,7 @@ import {
   shouldShowBreakInDetection,
 } from './vehicle-detail.helpers';
 import { AlertSoundTarget, TranslationFunction, VehicleAction, VehicleMutationAction } from './vehicle-detail.types';
+import { useQuietLocations } from './use-quiet-locations';
 
 interface AlertSoundSelection {
   soundId: string;
@@ -157,6 +158,11 @@ export function useVehicleDetail(vehicleId: string) {
     },
   });
 
+  const { isQuietBreakInExtensionLocked, isQuietLocationsUpdating, onToggleQuietLocation, quietLocations } = useQuietLocations({
+    onFeedback: setFeedback,
+    t,
+    vehicle,
+  });
   const vehicleCommandsAuthorized = vehicleCommandsQuery.data?.authorized === true;
   const { mutate: updateBreakInDetection } = breakInDetectionMutation;
   const breakInDetection = useMemo(() => readBreakInDetection(vehicle ?? {}), [vehicle]);
@@ -199,12 +205,15 @@ export function useVehicleDetail(vehicleId: string) {
     breakInReactionDelayOptions,
     breakInSensitivityOptions,
     feedback,
-    isActionRunning: actionMutation.isPending,
+    isActionRunning: actionMutation.isPending || isQuietLocationsUpdating,
     isBreakInDetectionVisible,
     isCounterMeasureConfigurable,
+    isQuietBreakInExtensionLocked,
     onBreakInReactionDelayChange,
     onBreakInSensitivityChange,
+    onToggleQuietLocation,
     openSoundSelector,
+    quietLocations,
     scopeMutation,
     setFeedback,
     setOpenSoundSelector,

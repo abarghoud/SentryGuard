@@ -5,6 +5,7 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { Repository } from 'typeorm';
 import { VehicleAlertNotifierService } from './vehicle-alert-notifier.service';
 import { UserAlertNotificationService } from './user-alert-notification.service';
+import { UserAlertRecorder } from './user-alert-recorder.service';
 import { AlertChannelDeliveryService } from './alert-channel-delivery.service';
 import { AlertChannelDeliveryError } from './alert-channel-delivery.error';
 import { AlertDispatchConfig } from './alert-delivery.types';
@@ -25,6 +26,14 @@ import { AlertSound, DEFAULT_ALERT_SOUND } from '../enums/alert-sound.enum';
 import { AlertEventSeverity, AlertEventType } from '../../../entities/alert-event.entity';
 import { NotificationChannel } from '../enums/notification-channel.enum';
 import { TelegramChatThrottledError } from '../../telegram/telegram-chat-throttled.error';
+import { AlertSuppressionReason } from '../enums/alert-suppression-reason.enum';
+import { QuietPlace } from '../enums/quiet-place.enum';
+import {
+  VehicleLocationFlagRepositoryRequirements,
+  vehicleLocationFlagRepositoryRequirementsSymbol,
+} from '../interfaces/vehicle-location-flag-repository.requirements';
+import { QuietLocationAlertFilter } from '../quiet-locations/quiet-location-alert-filter.service';
+import { VehicleLocationTracker } from '../quiet-locations/vehicle-location-tracker.service';
 
 describe('The VehicleAlertNotifierService class', () => {
   let service: VehicleAlertNotifierService;
@@ -38,6 +47,7 @@ describe('The VehicleAlertNotifierService class', () => {
   let mockNotificationQueueService: MockProxy<NotificationQueueService>;
   let mockAlertNotifierRegistry: MockProxy<AlertNotifierRegistry>;
   let mockVehicleAlertSoundResolverService: MockProxy<VehicleAlertSoundResolverService>;
+  let mockVehicleLocationFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
   let enqueuedTasks: Array<() => Promise<void>>;
 
   beforeEach(async () => {
@@ -52,11 +62,14 @@ describe('The VehicleAlertNotifierService class', () => {
     mockAlertNotifierRegistry.notify.mockResolvedValue(true);
     mockVehicleAlertSoundResolverService = mock<VehicleAlertSoundResolverService>();
     mockVehicleAlertSoundResolverService.resolve.mockResolvedValue(AlertSound.SentrySiren);
+    mockVehicleLocationFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
+    mockVehicleLocationFlagRepository.findByVin.mockResolvedValue([]);
     enqueuedTasks = [];
 
     mockNotificationsService.shouldSendTelegram.mockResolvedValue(true);
     mockNotificationsService.sendPushAlert.mockResolvedValue(true);
     mockAlertsService.record.mockImplementation(async (userId: string) => `alert-${userId}`);
+    mockAlertsService.recordSuppressed.mockImplementation(async (userId: string) => `quiet-alert-${userId}`);
     mockAlertNotificationStateService.markNotificationSent.mockResolvedValue(undefined);
     mockAlertNotificationStateService.recordNotificationAttemptFailure.mockResolvedValue({
       attempts: 1,
@@ -75,6 +88,10 @@ describe('The VehicleAlertNotifierService class', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VehicleAlertNotifierService,
+        UserAlertRecorder,
+        QuietLocationAlertFilter,
+        VehicleLocationTracker,
+        { provide: vehicleLocationFlagRepositoryRequirementsSymbol, useValue: mockVehicleLocationFlagRepository },
         UserAlertNotificationService,
         AlertChannelDeliveryService,
         { provide: AlertNotificationStateService, useValue: mockAlertNotificationStateService },
@@ -128,7 +145,14 @@ describe('The VehicleAlertNotifierService class', () => {
 
       expect(mockVehicleRepository.find).toHaveBeenCalledWith({
         where: { vin: 'TEST_VIN_123' },
-        select: { userId: true, display_name: true },
+        select: {
+          userId: true,
+          display_name: true,
+          quiet_at_home: true,
+          quiet_at_work: true,
+          quiet_at_favorites: true,
+          quiet_includes_break_in: true,
+        },
       });
     });
 
@@ -614,88 +638,67 @@ describe('The VehicleAlertNotifierService class', () => {
       });
     });
 
-    it('should record alerts with muted true when a Sentry alert is dispatched for a muted user', async () => {
-      mockVehicleRepository.find.mockResolvedValue([
-        { userId: 'user-1', display_name: 'My Tesla' } as Vehicle,
-      ]);
-      mockNotificationsService.isMuted.mockResolvedValue(true);
-      const sentryConfig: AlertDispatchConfig = {
-        ...config,
-        severity: AlertEventSeverity.Warning,
-        type: AlertEventType.Sentry,
-      };
+    describe('When a Sentry alert is dispatched for a muted user', () => {
+      beforeEach(async () => {
+        mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla' } as Vehicle]);
+        mockNotificationsService.isMuted.mockResolvedValue(true);
 
-      await service.dispatch(sentryConfig);
+        await service.dispatch({ ...config, severity: AlertEventSeverity.Warning, type: AlertEventType.Sentry });
+        await executeEnqueuedTasks();
+      });
 
-      expect(mockAlertsService.record).toHaveBeenCalledWith(
-        'user-1',
-        'TEST_VIN_123',
-        AlertEventType.Sentry,
-        AlertEventSeverity.Warning,
-        'My Tesla',
-        true
-      );
+      it('should record the alert as suppressed by the mute', () => {
+        expect(mockAlertsService.recordSuppressed).toHaveBeenCalledWith(
+          'user-1',
+          'TEST_VIN_123',
+          AlertEventType.Sentry,
+          AlertEventSeverity.Warning,
+          AlertSuppressionReason.Muted,
+          'My Tesla'
+        );
+      });
+
+      it('should not record it as an alert to deliver', () => {
+        expect(mockAlertsService.record).not.toHaveBeenCalled();
+      });
+
+      it('should not queue any notification', () => {
+        expect(mockNotificationQueueService.enqueue).not.toHaveBeenCalled();
+      });
+
+      it('should not push the alert', () => {
+        expect(mockNotificationsService.sendPushAlert).not.toHaveBeenCalled();
+      });
     });
 
-    it('should record alerts with muted false when a BreakIn alert is dispatched for a muted user', async () => {
-      mockVehicleRepository.find.mockResolvedValue([
-        { userId: 'user-1', display_name: 'My Tesla' } as Vehicle,
-      ]);
-      mockNotificationsService.isMuted.mockResolvedValue(true);
+    describe('When a break-in alert is dispatched for a muted user', () => {
+      beforeEach(async () => {
+        mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla' } as Vehicle]);
+        mockNotificationsService.isMuted.mockResolvedValue(true);
 
-      await service.dispatch(config);
+        await service.dispatch(config);
+      });
 
-      expect(mockAlertsService.record).toHaveBeenCalledWith(
-        'user-1',
-        'TEST_VIN_123',
-        AlertEventType.BreakIn,
-        AlertEventSeverity.Critical,
-        'My Tesla',
-        false
-      );
+      it('should record it as an alert to deliver, since a mute never suppresses a break-in', () => {
+        expect(mockAlertsService.record).toHaveBeenCalledWith('user-1', 'TEST_VIN_123', AlertEventType.BreakIn, AlertEventSeverity.Critical, 'My Tesla');
+      });
+
+      it('should not record it as suppressed', () => {
+        expect(mockAlertsService.recordSuppressed).not.toHaveBeenCalled();
+      });
     });
 
-    it('should record alerts with muted false when a Sentry alert is dispatched for an unmuted user', async () => {
-      mockVehicleRepository.find.mockResolvedValue([
-        { userId: 'user-1', display_name: 'My Tesla' } as Vehicle,
-      ]);
-      mockNotificationsService.isMuted.mockResolvedValue(false);
-      const sentryConfig: AlertDispatchConfig = {
-        ...config,
-        severity: AlertEventSeverity.Warning,
-        type: AlertEventType.Sentry,
-      };
+    describe('When a Sentry alert is dispatched for a user who is not muted', () => {
+      beforeEach(async () => {
+        mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla' } as Vehicle]);
+        mockNotificationsService.isMuted.mockResolvedValue(false);
 
-      await service.dispatch(sentryConfig);
+        await service.dispatch({ ...config, severity: AlertEventSeverity.Warning, type: AlertEventType.Sentry });
+      });
 
-      expect(mockAlertsService.record).toHaveBeenCalledWith(
-        'user-1',
-        'TEST_VIN_123',
-        AlertEventType.Sentry,
-        AlertEventSeverity.Warning,
-        'My Tesla',
-        false
-      );
-    });
-
-    it('should bypass notification delivery and mark as sent when the alert is muted', async () => {
-      mockVehicleRepository.find.mockResolvedValue([
-        { userId: 'user-1', display_name: 'My Tesla' } as Vehicle,
-      ]);
-      mockNotificationsService.isMuted.mockResolvedValue(true);
-      const sentryConfig: AlertDispatchConfig = {
-        ...config,
-        severity: AlertEventSeverity.Warning,
-        type: AlertEventType.Sentry,
-      };
-
-      await service.dispatch(sentryConfig);
-      await executeEnqueuedTasks();
-
-      expect(mockAlertNotificationStateService.markNotificationSent).toHaveBeenCalledWith('alert-user-1');
-      expect(mockNotificationsService.sendPushAlert).not.toHaveBeenCalled();
-      expect(mockAlertNotifierRegistry.notify).not.toHaveBeenCalled();
-      expect(mockUserLanguageService.getUserLanguage).not.toHaveBeenCalled();
+      it('should record it as an alert to deliver', () => {
+        expect(mockAlertsService.record).toHaveBeenCalledWith('user-1', 'TEST_VIN_123', AlertEventType.Sentry, AlertEventSeverity.Warning, 'My Tesla');
+      });
     });
 
     it('should surface database errors downstream', async () => {
@@ -732,22 +735,8 @@ describe('The VehicleAlertNotifierService class', () => {
         await service.dispatch(config);
 
         expect(mockAlertsService.record).toHaveBeenCalledTimes(2);
-        expect(mockAlertsService.record).toHaveBeenCalledWith(
-          'user-1',
-          'TEST_VIN_123',
-          AlertEventType.BreakIn,
-          AlertEventSeverity.Critical,
-          'My Tesla',
-          false
-        );
-        expect(mockAlertsService.record).toHaveBeenCalledWith(
-          'user-2',
-          'TEST_VIN_123',
-          AlertEventType.BreakIn,
-          AlertEventSeverity.Critical,
-          'My Tesla',
-          false
-        );
+        expect(mockAlertsService.record).toHaveBeenCalledWith('user-1', 'TEST_VIN_123', AlertEventType.BreakIn, AlertEventSeverity.Critical, 'My Tesla');
+        expect(mockAlertsService.record).toHaveBeenCalledWith('user-2', 'TEST_VIN_123', AlertEventType.BreakIn, AlertEventSeverity.Critical, 'My Tesla');
       });
 
       it('should trigger push notifications for each user', async () => {
@@ -965,6 +954,142 @@ describe('The VehicleAlertNotifierService class', () => {
         expect(mockNotificationsService.sendPushAlert).toHaveBeenCalledWith(
           expect.objectContaining({ vehicleName: 'TEST_VIN_123' })
         );
+      });
+    });
+
+    describe('When the vehicle is parked at a quiet location of one of its owners', () => {
+      const fakeAlertTime = '2026-12-19T10:00:00.000Z';
+      const quietOwner = { userId: 'user-1', display_name: 'My Tesla', quiet_at_home: true, quiet_at_work: false, quiet_at_favorites: false, quiet_includes_break_in: false } as Vehicle;
+      const otherOwner = { userId: 'user-2', display_name: 'My Tesla', quiet_at_home: false, quiet_at_work: false, quiet_at_favorites: false, quiet_includes_break_in: false } as Vehicle;
+      const dispatchAtHome = async (type: AlertEventType, owners: Vehicle[], isMuted = false): Promise<void> => {
+        telemetryMessage.createdAt = fakeAlertTime;
+        telemetryMessage.data = [];
+        mockVehicleRepository.find.mockResolvedValue(owners);
+        mockNotificationsService.isMuted.mockResolvedValue(isMuted);
+        mockUserLanguageService.getUserLanguage.mockResolvedValue('en');
+        mockVehicleLocationFlagRepository.findByVin.mockResolvedValue([
+          { isPresent: true, observedAt: new Date('2026-12-19T09:30:00.000Z'), place: QuietPlace.Home },
+        ]);
+
+        await service.dispatch({ ...config, severity: AlertEventSeverity.Warning, type });
+        await executeEnqueuedTasks();
+      };
+
+      describe('When a Sentry alert is dispatched', () => {
+        beforeEach(async () => {
+          await dispatchAtHome(AlertEventType.Sentry, [quietOwner, otherOwner]);
+        });
+
+        it('should record the alert of the quiet owner as suppressed', () => {
+          expect(mockAlertsService.recordSuppressed).toHaveBeenCalledWith(
+            'user-1',
+            'TEST_VIN_123',
+            AlertEventType.Sentry,
+            AlertEventSeverity.Warning,
+            AlertSuppressionReason.QuietLocation,
+            'My Tesla'
+          );
+        });
+
+        it('should not queue any notification for the quiet owner', () => {
+          expect(mockNotificationQueueService.enqueue).toHaveBeenCalledTimes(1);
+        });
+
+        it('should only push the alert to the other owner', () => {
+          expect(mockNotificationsService.sendPushAlert.mock.calls.map(([pushAlert]) => pushAlert.userId)).toStrictEqual(['user-2']);
+        });
+
+        it('should only send the Telegram alert to the other owner', () => {
+          expect(mockAlertNotifierRegistry.notify.mock.calls.map(([payload]) => payload.userId)).toStrictEqual(['user-2']);
+        });
+
+        it('should record the alert of the other owner as a regular alert', () => {
+          expect(mockAlertsService.record.mock.calls.map(([userId]) => userId)).toStrictEqual(['user-2']);
+        });
+      });
+
+      describe('When a break-in alert is dispatched and the owner did not include break-ins', () => {
+        beforeEach(async () => {
+          await dispatchAtHome(AlertEventType.BreakIn, [quietOwner]);
+        });
+
+        it('should notify the owner', () => {
+          expect(mockNotificationsService.sendPushAlert).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }));
+        });
+      });
+
+      describe('When a break-in alert is dispatched and the owner included break-ins', () => {
+        beforeEach(async () => {
+          await dispatchAtHome(AlertEventType.BreakIn, [{ ...quietOwner, quiet_includes_break_in: true } as Vehicle]);
+        });
+
+        it('should not notify the owner', () => {
+          expect(mockNotificationsService.sendPushAlert).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('When the owner is also muted', () => {
+        beforeEach(async () => {
+          await dispatchAtHome(AlertEventType.Sentry, [quietOwner], true);
+        });
+
+        it('should record the mute as the reason, since it is what the owner asked for last', () => {
+          expect(mockAlertsService.recordSuppressed).toHaveBeenCalledWith(
+            'user-1',
+            'TEST_VIN_123',
+            AlertEventType.Sentry,
+            AlertEventSeverity.Warning,
+            AlertSuppressionReason.Muted,
+            'My Tesla'
+          );
+        });
+      });
+
+      describe('When the alarm goes off and the owner included break-ins', () => {
+        beforeEach(async () => {
+          await dispatchAtHome(AlertEventType.Panic, [{ ...quietOwner, quiet_includes_break_in: true } as Vehicle]);
+        });
+
+        it('should never record the alarm as suppressed', () => {
+          expect(mockAlertsService.recordSuppressed).not.toHaveBeenCalled();
+        });
+
+        it('should not read where the vehicle is', () => {
+          expect(mockVehicleLocationFlagRepository.findByVin).not.toHaveBeenCalled();
+        });
+
+        it('should push the alarm to the owner', () => {
+          expect(mockNotificationsService.sendPushAlert.mock.calls.map(([pushAlert]) => pushAlert.userId)).toStrictEqual(['user-1']);
+        });
+      });
+    });
+
+    describe('When the stored location of the vehicle is older than the max age', () => {
+      beforeEach(async () => {
+        telemetryMessage.createdAt = '2026-12-19T10:00:00.000Z';
+        telemetryMessage.data = [];
+        mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla', quiet_at_home: true } as Vehicle]);
+        mockVehicleLocationFlagRepository.findByVin.mockResolvedValue([
+          { isPresent: true, observedAt: new Date('2026-12-18T09:59:00.000Z'), place: QuietPlace.Home },
+        ]);
+
+        await service.dispatch({ ...config, type: AlertEventType.Sentry });
+      });
+
+      it('should deliver the alert', () => {
+        expect(mockAlertsService.recordSuppressed).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When no owner of the vehicle uses a quiet location', () => {
+      beforeEach(async () => {
+        mockVehicleRepository.find.mockResolvedValue([{ userId: 'user-1', display_name: 'My Tesla' } as Vehicle]);
+
+        await service.dispatch({ ...config, type: AlertEventType.Sentry });
+      });
+
+      it('should not read the location of the vehicle', () => {
+        expect(mockVehicleLocationFlagRepository.findByVin).not.toHaveBeenCalled();
       });
     });
   });

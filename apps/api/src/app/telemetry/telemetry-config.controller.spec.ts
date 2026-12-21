@@ -32,6 +32,7 @@ describe('TelemetryConfigController', () => {
           provide: SentryModeConfigService,
           useValue: {
             configureTelemetry: jest.fn(),
+            removeTelemetry: jest.fn(),
           },
         },
       ],
@@ -159,9 +160,7 @@ describe('TelemetryConfigController', () => {
 
     it('should return the deletion result when it succeeds', async () => {
       const expectedResult = { success: true, message: 'Configuration deleted' };
-      jest
-        .spyOn(service, 'deleteTelemetryConfig')
-        .mockResolvedValue(expectedResult);
+      (sentryModeConfigService.removeTelemetry as jest.Mock).mockResolvedValue(expectedResult);
 
       const result = await controller.deleteTelemetryConfig(vin, mockUser);
 
@@ -169,7 +168,7 @@ describe('TelemetryConfigController', () => {
     });
 
     it('should throw a bad gateway exception when the deletion fails', async () => {
-      jest.spyOn(service, 'deleteTelemetryConfig').mockResolvedValue({
+      (sentryModeConfigService.removeTelemetry as jest.Mock).mockResolvedValue({
         success: false,
         message: 'Error deleting telemetry configuration',
       });

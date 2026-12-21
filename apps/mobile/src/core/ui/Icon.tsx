@@ -50,6 +50,7 @@ const ioniconsFallback: Record<string, keyof typeof Ionicons.glyphMap> = {
   'trash.fill': 'trash',
   'video.fill': 'videocam',
   'link': 'link',
+  'moon.fill': 'moon',
   'eye': 'eye-outline',
   'eye.slash': 'eye-off-outline',
   'play.fill': 'play',

@@ -1,4 +1,4 @@
-import { BreakInDetection, OffensiveResponse, Vehicle, VehicleActionResponse } from './entities';
+import { BreakInDetection, OffensiveResponse, QuietLocations, Vehicle, VehicleActionResponse } from './entities';
 
 export interface VehicleRepositoryRequirements {
   configureTelemetry(vin: string): Promise<VehicleActionResponse>;
@@ -14,4 +14,5 @@ export interface VehicleRepositoryRequirements {
     vin: string,
     payload: { breakInOffensiveResponse?: OffensiveResponse; autoSentryEnabled?: boolean },
   ): Promise<VehicleActionResponse>;
+  updateQuietLocations(vin: string, quietLocations: QuietLocations): Promise<VehicleActionResponse>;
 }

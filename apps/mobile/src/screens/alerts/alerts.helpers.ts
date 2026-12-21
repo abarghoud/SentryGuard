@@ -1,6 +1,7 @@
 import { Alert, Platform } from 'react-native';
 
 import { ThemeColors } from '../../core/theme';
+import { AlertSuppression } from '../../features/alerts/domain/alert-suppression';
 import { AlertEvent, AlertEventSeverity } from '../../features/alerts/domain/entities';
 
 type TranslationFunction = (key: string, options?: Record<string, unknown>) => string;
@@ -43,7 +44,9 @@ export function resolveAlertIcon(
     return 'exclamationmark.triangle.fill';
   }
 
-  return alert.muted ? 'bell.slash.fill' : 'bell.badge.fill';
+  const isMuted = new AlertSuppression(alert).isMuted();
+
+  return isMuted ? 'bell.slash.fill' : 'bell.badge.fill';
 }
 
 export function formatAlertDate(value: string, language: string): string {
@@ -88,6 +91,12 @@ export function resolveAlertMessageKey(alert: AlertEvent): string {
 }
 
 export function isAlertUnread(alert: AlertEvent, lastSeenAt: string | null): boolean {
+  const isPausedByQuietLocation = new AlertSuppression(alert).isQuietLocation();
+
+  if (isPausedByQuietLocation) {
+    return false;
+  }
+
   if (!lastSeenAt) {
     return true;
   }
