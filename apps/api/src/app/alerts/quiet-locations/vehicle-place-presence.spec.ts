@@ -9,8 +9,9 @@ import { VehiclePlacePresence } from './vehicle-place-presence';
 
 describe('The VehiclePlacePresence class', () => {
   const fakeMessageTime = new Date('2026-12-19T10:00:00.000Z');
-  const maxFlagAgeMs = 24 * 60 * 60 * 1000;
   const millisecondsPerHour = 60 * 60 * 1000;
+  const freshness = { lateFlagToleranceMs: 5 * 60 * 1000, maxFlagAgeMs: 24 * millisecondsPerHour };
+  const secondsAfterMessage = (seconds: number): Date => new Date(fakeMessageTime.getTime() + seconds * 1000);
   const hoursBeforeMessage = (hours: number): Date => new Date(fakeMessageTime.getTime() - hours * millisecondsPerHour);
   const hoursAfterMessage = (hours: number): Date => new Date(fakeMessageTime.getTime() + hours * millisecondsPerHour);
   const buildObservations = (data: Array<{ key: string; value: Record<string, unknown> }>): PlaceObservations => {
@@ -27,7 +28,7 @@ describe('The VehiclePlacePresence class', () => {
   const observedAtHome = buildObservations([{ key: 'LocatedAtHome', value: { booleanValue: true } }]);
   const observedAwayFromHome = buildObservations([{ key: 'LocatedAtHome', value: { booleanValue: false } }]);
   const listPresentPlaces = (storedFlags: StoredPlaceFlag[], observations: PlaceObservations): QuietPlace[] => {
-    const presence = new VehiclePlacePresence(storedFlags, observations, maxFlagAgeMs);
+    const presence = new VehiclePlacePresence(storedFlags, observations, freshness);
 
     return presence.listPresentPlaces();
   };
@@ -87,8 +88,22 @@ describe('The VehiclePlacePresence class', () => {
         expect(presentPlaces).toStrictEqual([QuietPlace.Home]);
       });
 
-      it('should not use the stored flag for an event that happened before it, such as a late alarm', () => {
+      it('should not use a stored flag observed hours after the event, such as a break-in replayed from a backlog', () => {
         const storedFlags = [{ isPresent: true, observedAt: hoursAfterMessage(4), place: QuietPlace.Home }];
+        const presentPlaces = listPresentPlaces(storedFlags, withoutObservation);
+
+        expect(presentPlaces).toStrictEqual([]);
+      });
+
+      it('should use a stored flag observed two seconds after the event, as sent by a vehicle that just woke up', () => {
+        const storedFlags = [{ isPresent: true, observedAt: secondsAfterMessage(2), place: QuietPlace.Home }];
+        const presentPlaces = listPresentPlaces(storedFlags, withoutObservation);
+
+        expect(presentPlaces).toStrictEqual([QuietPlace.Home]);
+      });
+
+      it('should not use a stored flag observed just past the tolerance', () => {
+        const storedFlags = [{ isPresent: true, observedAt: secondsAfterMessage(301), place: QuietPlace.Home }];
         const presentPlaces = listPresentPlaces(storedFlags, withoutObservation);
 
         expect(presentPlaces).toStrictEqual([]);

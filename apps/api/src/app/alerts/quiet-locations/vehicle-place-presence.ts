@@ -1,13 +1,13 @@
 import { QuietPlace } from '../enums/quiet-place.enum';
 import { PlaceObservations } from './place-observations';
-import { StoredPlaceFlag } from './quiet-location.types';
+import { FlagFreshness, StoredPlaceFlag } from './quiet-location.types';
 import { ALL_QUIET_PLACES } from './quiet-place.config';
 
 export class VehiclePlacePresence {
   constructor(
     private readonly storedFlags: StoredPlaceFlag[],
     private readonly observations: PlaceObservations,
-    private readonly maxFlagAgeMs: number
+    private readonly freshness: FlagFreshness
   ) {}
 
   public listPresentPlaces(): QuietPlace[] {
@@ -38,9 +38,9 @@ export class VehiclePlacePresence {
 
   private isUsable(storedFlag: StoredPlaceFlag): boolean {
     const ageMs = this.observations.observedAt.getTime() - storedFlag.observedAt.getTime();
-    const isObservedBeforeTheMessage = ageMs >= 0;
-    const isFresh = ageMs <= this.maxFlagAgeMs;
+    const isObservedAroundOrBeforeTheMessage = ageMs >= -this.freshness.lateFlagToleranceMs;
+    const isFresh = ageMs <= this.freshness.maxFlagAgeMs;
 
-    return isObservedBeforeTheMessage && isFresh;
+    return isObservedAroundOrBeforeTheMessage && isFresh;
   }
 }

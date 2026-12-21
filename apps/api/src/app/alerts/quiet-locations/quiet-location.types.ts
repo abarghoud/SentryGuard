@@ -16,6 +16,11 @@ export interface PlaceObservation {
   place: QuietPlace;
 }
 
+export interface FlagFreshness {
+  lateFlagToleranceMs: number;
+  maxFlagAgeMs: number;
+}
+
 export interface StoredPlaceFlag {
   isPresent: boolean | null;
   observedAt: Date;
