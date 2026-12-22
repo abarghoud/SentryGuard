@@ -15,6 +15,7 @@ import { ConsentRevokedHandlerSymbol } from './interfaces/consent-revoked-handle
 import type { ConsentRevokedHandler } from './interfaces/consent-revoked-handler.interface';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import * as crypto from 'crypto';
+import i18n from '../../i18n';
 
 jest.mock('crypto');
 const mockedCrypto = crypto as jest.Mocked<typeof crypto>;
@@ -25,6 +26,12 @@ jest.mock('../../i18n', () => ({
     t: jest.fn((key: string) => `translated_${key}`),
   },
 }));
+
+const translateWithLocales = (key: string, options?: { lng?: string; ns?: string }): string => {
+  const actualI18n = jest.requireActual('../../i18n').default as typeof i18n;
+
+  return actualI18n.t(key, options);
+};
 
 const mockConsentRepository = {
   findOne: jest.fn(),
@@ -51,6 +58,12 @@ const mockConsentRevokedHandler: jest.Mocked<ConsentRevokedHandler> = {
 
 describe('The ConsentService class', () => {
   let service: ConsentService;
+
+  describe('The ACTIVE_VERSION constant', () => {
+    it('should be v3', () => {
+      expect(ConsentService.ACTIVE_VERSION).toBe('v3');
+    });
+  });
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -266,6 +279,44 @@ describe('The ConsentService class', () => {
 
       it('should include Tesla privacy URL', () => {
         expect(result.text).toContain('https://www.tesla.com/legal/privacy');
+      });
+    });
+
+    describe('When English consent text is generated', () => {
+      beforeEach(() => {
+        (i18n.t as jest.Mock).mockImplementation(translateWithLocales);
+        result = service.getConsentText(ConsentService.ACTIVE_VERSION, 'en');
+      });
+
+      it('should mention optional quiet-location boolean flags', () => {
+        expect(result.text).toContain('optional boolean flags');
+      });
+
+      it('should mention Home, Work and Favorites', () => {
+        expect(result.text).toContain('Home, Work or a Favorite');
+      });
+
+      it('should state that precise location information is not collected', () => {
+        expect(result.text).toContain('precise location information');
+      });
+    });
+
+    describe('When French consent text is generated', () => {
+      beforeEach(() => {
+        (i18n.t as jest.Mock).mockImplementation(translateWithLocales);
+        result = service.getConsentText(ConsentService.ACTIVE_VERSION, 'fr');
+      });
+
+      it('should mention optional quiet-location boolean flags', () => {
+        expect(result.text).toContain('indicateurs booléens facultatifs');
+      });
+
+      it('should mention home, work and favorites', () => {
+        expect(result.text).toContain('domicile, au travail ou à un favori');
+      });
+
+      it('should state that precise location information is not collected', () => {
+        expect(result.text).toContain('localisation précise');
       });
     });
   });

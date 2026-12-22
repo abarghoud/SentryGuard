@@ -52,7 +52,7 @@ describe('The VehicleQuietLocationsConfigService class', () => {
     mockConfigLock.runExclusive.mockImplementation((_vin, task) => task());
     const patcher = new LocationFieldsTelemetryPatcher(
       mockTelemetryConfigService,
-      new VehicleLocationTracker(mockVehicleLocationFlagRepository),
+      new VehicleLocationTracker(mockVehicleLocationFlagRepository, mockVehicleRepository),
       mockConfigLock,
       mockVehicleRepository
     );
