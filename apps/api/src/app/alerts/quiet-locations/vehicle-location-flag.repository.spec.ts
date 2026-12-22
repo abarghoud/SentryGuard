@@ -80,6 +80,16 @@ describe('The VehicleLocationFlagRepository class', () => {
     });
   });
 
+  describe('The deleteByVin() method', () => {
+    beforeEach(async () => {
+      await repository.deleteByVin(fakeVin);
+    });
+
+    it('should delete every stored flag of the vehicle', () => {
+      expect(mockFlagRepository.delete).toHaveBeenCalledWith({ vin: fakeVin });
+    });
+  });
+
   describe('The deleteObservedBefore() method', () => {
     let result: number;
 

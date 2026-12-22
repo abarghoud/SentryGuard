@@ -1,7 +1,9 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { mock, MockProxy } from 'jest-mock-extended';
+import { Repository } from 'typeorm';
 
+import { Vehicle } from '../../../entities/vehicle.entity';
 import { TelemetryMessage } from '../../telemetry/models/telemetry-message.model';
 import { QuietPlace } from '../enums/quiet-place.enum';
 import { VehicleLocationFlagRepositoryRequirements } from '../interfaces/vehicle-location-flag-repository.requirements';
@@ -17,11 +19,14 @@ describe('The VehicleLocationTracker class', () => {
 
   let tracker: VehicleLocationTracker;
   let mockFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
+  let mockVehicleRepository: MockProxy<Repository<Vehicle>>;
 
   beforeEach(() => {
     mockFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
     mockFlagRepository.findByVin.mockResolvedValue([]);
-    tracker = new VehicleLocationTracker(mockFlagRepository);
+    mockVehicleRepository = mock<Repository<Vehicle>>();
+    mockVehicleRepository.existsBy.mockResolvedValue(true);
+    tracker = new VehicleLocationTracker(mockFlagRepository, mockVehicleRepository);
   });
 
   describe('The handle() method', () => {
@@ -33,6 +38,10 @@ describe('The VehicleLocationTracker class', () => {
       it('should not store anything', () => {
         expect(mockFlagRepository.record).not.toHaveBeenCalled();
       });
+
+      it('should not look the vehicle up', () => {
+        expect(mockVehicleRepository.existsBy).not.toHaveBeenCalled();
+      });
     });
 
     describe('When the message reports the vehicle at home', () => {
@@ -42,6 +51,18 @@ describe('The VehicleLocationTracker class', () => {
 
       it('should store the place with the time the vehicle observed it', () => {
         expect(mockFlagRepository.record).toHaveBeenCalledWith(fakeVin, { isPresent: true, place: QuietPlace.Home }, new Date(fakeCreatedAt));
+      });
+    });
+
+    describe('When no owner is registered for the vehicle', () => {
+      beforeEach(async () => {
+        mockVehicleRepository.existsBy.mockResolvedValue(false);
+
+        await tracker.handle(atHomeMessage);
+      });
+
+      it('should not store anything', () => {
+        expect(mockFlagRepository.record).not.toHaveBeenCalled();
       });
     });
 

@@ -19,7 +19,7 @@ export class ConsentMockRepository implements ConsentRepositoryRequirements {
       locale: locale || 'en',
       partnerName: 'SentryGuardOrg',
       text: 'Mock consent text description...',
-      version: 'v2',
+      version: 'v3',
     };
   }
 
