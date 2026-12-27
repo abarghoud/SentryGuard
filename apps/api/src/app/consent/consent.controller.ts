@@ -26,8 +26,9 @@ export class ConsentController {
   async getConsentText(
     @Query('version') version = ConsentService.ACTIVE_VERSION,
     @Query('locale') locale = 'en',
+    @Query('acceptedVersion') acceptedVersion?: string,
   ): Promise<ConsentTextResponse> {
-    return this.consentService.getConsentText(version, locale);
+    return this.consentService.getConsentText(version, locale, acceptedVersion);
   }
 
   @Get('current')

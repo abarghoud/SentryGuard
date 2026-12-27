@@ -53,6 +53,7 @@ const mockVehicleRepository = {
 };
 
 const mockConsentRevokedHandler: jest.Mocked<ConsentRevokedHandler> = {
+  handleAccountDeleted: jest.fn(),
   handleConsentRevoked: jest.fn(),
 };
 
@@ -208,6 +209,26 @@ describe('The ConsentService class', () => {
     let version: string;
     let locale: string;
 
+    describe('When the user accepted the version just before the requested one', () => {
+      beforeEach(() => {
+        result = service.getConsentText('v3', 'en', 'v2');
+      });
+
+      it('should summarize what the requested version changes', () => {
+        expect(result.changes).toHaveLength(1);
+      });
+    });
+
+    describe('When the accepted version is not given', () => {
+      beforeEach(() => {
+        result = service.getConsentText('v3', 'en');
+      });
+
+      it('should summarize nothing', () => {
+        expect(result.changes).toStrictEqual([]);
+      });
+    });
+
     describe('When called with version and locale', () => {
       beforeEach(() => {
         version = ConsentService.ACTIVE_VERSION;
@@ -288,16 +309,12 @@ describe('The ConsentService class', () => {
         result = service.getConsentText(ConsentService.ACTIVE_VERSION, 'en');
       });
 
-      it('should mention optional quiet-location boolean flags', () => {
-        expect(result.text).toContain('optional boolean flags');
+      it('should say quiet locations only send a yes/no indication', () => {
+        expect(result.text).toContain('a yes/no indication of whether the vehicle is at the Home, Work or a Favorite saved in its navigation');
       });
 
-      it('should mention Home, Work and Favorites', () => {
-        expect(result.text).toContain('Home, Work or a Favorite');
-      });
-
-      it('should state that precise location information is not collected', () => {
-        expect(result.text).toContain('precise location information');
+      it('should state that the position of the vehicle is not collected', () => {
+        expect(result.text).toContain("never the vehicle's position or the address of these places");
       });
     });
 
@@ -307,16 +324,12 @@ describe('The ConsentService class', () => {
         result = service.getConsentText(ConsentService.ACTIVE_VERSION, 'fr');
       });
 
-      it('should mention optional quiet-location boolean flags', () => {
-        expect(result.text).toContain('indicateurs booléens facultatifs');
+      it('should say quiet locations only send a yes/no indication', () => {
+        expect(result.text).toContain('une indication oui/non précisant si le véhicule se trouve au Domicile, au Travail ou à un Favori enregistré dans sa navigation');
       });
 
-      it('should mention home, work and favorites', () => {
-        expect(result.text).toContain('domicile, au travail ou à un favori');
-      });
-
-      it('should state that precise location information is not collected', () => {
-        expect(result.text).toContain('localisation précise');
+      it('should state that the position of the vehicle is not collected', () => {
+        expect(result.text).toContain("jamais la position du véhicule ni l'adresse de ces lieux");
       });
     });
   });
@@ -398,6 +411,10 @@ describe('The ConsentService class', () => {
       it('should not return latestConsent', () => {
         expect(result.latestConsent).toBeUndefined();
       });
+
+      it('should return the version the user accepted', () => {
+        expect(result.acceptedVersion).toBe('v1');
+      });
     });
 
     describe('When consent is revoked', () => {
@@ -425,6 +442,10 @@ describe('The ConsentService class', () => {
 
       it('should not return latestConsent', () => {
         expect(result.latestConsent).toBeUndefined();
+      });
+
+      it('should not return an accepted version', () => {
+        expect(result.acceptedVersion).toBeUndefined();
       });
     });
   });
@@ -502,6 +523,20 @@ describe('The ConsentService class', () => {
 
       it('should delete the user account (which cascade-deletes consents)', () => {
         expect(mockUserRepository.delete).toHaveBeenCalledWith({ userId });
+      });
+
+      it('should report the deleted account with its vehicles', () => {
+        expect(mockConsentRevokedHandler.handleAccountDeleted).toHaveBeenCalledWith({
+          userId,
+          vehicleVins: ['VIN123456789', 'VIN987654321'],
+        });
+      });
+
+      it('should only report the deleted account once the user is deleted', () => {
+        const [deletionOrder] = mockUserRepository.delete.mock.invocationCallOrder;
+        const [reportOrder] = mockConsentRevokedHandler.handleAccountDeleted.mock.invocationCallOrder;
+
+        expect(reportOrder).toBeGreaterThan(deletionOrder);
       });
     });
 

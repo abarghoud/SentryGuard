@@ -25,8 +25,7 @@ import { LateSentrySummaryNotifier } from './alerts/sentry/late-sentry-summary-n
 import { LateSentrySummaryScheduler } from './alerts/sentry/late-sentry-summary-scheduler.service';
 import { SentryAwarePaceTracker } from './alerts/sentry/sentry-aware-pace-tracker.service';
 import { lateSentryDetectionRepositoryRequirementsSymbol } from './alerts/interfaces/late-sentry-detection-repository.requirements';
-import { VehicleOwnerRepository } from './alerts/common/vehicle-owner.repository';
-import { vehicleOwnerRepositoryRequirementsSymbol } from './alerts/interfaces/vehicle-owner-repository.requirements';
+import { VehicleOwnerModule } from './alerts/common/vehicle-owner.module';
 import { SentryModeStateTrackerService } from './offensive-response/sentry-mode-state-tracker.service';
 import { VehicleAlertNotifierService } from './alerts/common/vehicle-alert-notifier.service';
 import { UserAlertNotificationService } from './alerts/common/user-alert-notification.service';
@@ -98,6 +97,7 @@ const ociTransportStream = createOciTransportStream();
     BreakInDetectionModule,
     QuietLocationsModule,
     VehicleLocationModule,
+    VehicleOwnerModule,
     AlertsModule,
     NotificationsModule,
     SupportersModule,
@@ -152,7 +152,6 @@ const ociTransportStream = createOciTransportStream();
     LateSentrySummaryScheduler,
     SentryAwarePaceTracker,
     { provide: lateSentryDetectionRepositoryRequirementsSymbol, useClass: LateSentryDetectionRepository },
-    { provide: vehicleOwnerRepositoryRequirementsSymbol, useClass: VehicleOwnerRepository },
     {
       provide: kafkaMessageHandler,
       useClass: TelemetryMessageHandlerService,

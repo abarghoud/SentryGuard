@@ -22,28 +22,18 @@ export class SentryModeConfigService {
 
   public async configureTelemetry(vin: string, userId: string): Promise<ConfigureTelemetryResult | null> {
     await this.assertVehicleOwnership(userId, vin);
-
-    return await this.applySentryModeChange(vin, userId, true);
-  }
-
-  public async removeTelemetry(vin: string, userId: string): Promise<DeleteTelemetryConfigResponse> {
-    await this.assertVehicleOwnership(userId, vin);
-
-    return await this.removeOwnedTelemetry(vin, userId);
-  }
-
-  private async applySentryModeChange(vin: string, userId: string, enabled: boolean): Promise<ConfigureTelemetryResult | null> {
-    const result = await this.patchSentryMode(vin, userId, enabled);
+    const result = await this.addSentryModeField(vin, userId);
 
     if (result?.success) {
-      await this.telemetryConfigService.updateVehicleTelemetryStatus(userId, vin, enabled);
+      await this.telemetryConfigService.updateVehicleTelemetryStatus(userId, vin, true);
     }
 
     return result;
   }
 
-  private async removeOwnedTelemetry(vin: string, userId: string): Promise<DeleteTelemetryConfigResponse> {
-    const result = await this.patchSentryMode(vin, userId, false);
+  public async removeTelemetry(vin: string, userId: string): Promise<DeleteTelemetryConfigResponse> {
+    await this.assertVehicleOwnership(userId, vin);
+    const result = await this.removeSentryModeField(vin, userId);
 
     if (!result?.success) {
       return { message: GENERIC_ERROR_MESSAGES.ERROR_DELETING_TELEMETRY, success: false };
@@ -54,10 +44,19 @@ export class SentryModeConfigService {
     return { message: SUCCESS_MESSAGES.CONFIG_DELETED_SUCCESSFULLY, success: true };
   }
 
-  private async patchSentryMode(vin: string, userId: string, enabled: boolean): Promise<ConfigureTelemetryResult | null> {
+  private async addSentryModeField(vin: string, userId: string): Promise<ConfigureTelemetryResult | null> {
     return await this.locationFieldsTelemetryPatcher.patch({
-      fieldsToDelete: enabled ? [] : [SENTRY_MODE_FIELD],
-      fieldsToUpsert: enabled ? { [SENTRY_MODE_FIELD]: { interval_seconds: SENTRY_MODE_INTERVAL_SECONDS } } : {},
+      fieldsToDelete: [],
+      fieldsToUpsert: { [SENTRY_MODE_FIELD]: { interval_seconds: SENTRY_MODE_INTERVAL_SECONDS } },
+      userId,
+      vin,
+    });
+  }
+
+  private async removeSentryModeField(vin: string, userId: string): Promise<ConfigureTelemetryResult | null> {
+    return await this.locationFieldsTelemetryPatcher.patch({
+      fieldsToDelete: [SENTRY_MODE_FIELD],
+      fieldsToUpsert: {},
       userId,
       vin,
     });

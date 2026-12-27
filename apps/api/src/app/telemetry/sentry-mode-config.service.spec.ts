@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { Vehicle } from '../../entities/vehicle.entity';
 import { QuietPlace } from '../alerts/enums/quiet-place.enum';
 import { VehicleLocationFlagRepositoryRequirements } from '../alerts/interfaces/vehicle-location-flag-repository.requirements';
+import { VehicleOwnerRepositoryRequirements } from '../alerts/interfaces/vehicle-owner-repository.requirements';
 import { VehicleLocationTracker } from '../alerts/quiet-locations/vehicle-location-tracker.service';
 import { LocationFieldsTelemetryPatcher } from './location-fields-telemetry-patcher.service';
 import { SentryModeConfigService } from './sentry-mode-config.service';
@@ -40,7 +41,7 @@ describe('The SentryModeConfigService class', () => {
     mockConfigLock.runExclusive.mockImplementation((_vin, task) => task());
     patcher = new LocationFieldsTelemetryPatcher(
       mockTelemetryConfigService,
-      new VehicleLocationTracker(mockVehicleLocationFlagRepository, mockVehicleRepository),
+      new VehicleLocationTracker(mockVehicleLocationFlagRepository, mock<VehicleOwnerRepositoryRequirements>()),
       mockConfigLock,
       mockVehicleRepository
     );

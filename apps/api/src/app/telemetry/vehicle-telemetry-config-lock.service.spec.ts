@@ -1,3 +1,4 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { DataSource, EntityManager } from 'typeorm';
 
@@ -7,6 +8,7 @@ describe('The VehicleTelemetryConfigLock class', () => {
   const fakeVin = 'TESTVEH0000000001';
 
   let lock: VehicleTelemetryConfigLock;
+  let mockDataSource: MockProxy<DataSource>;
   let mockEntityManager: MockProxy<EntityManager>;
   let executionOrder: string[];
 
@@ -16,7 +18,7 @@ describe('The VehicleTelemetryConfigLock class', () => {
     mockEntityManager.query.mockImplementation(async (query: string) => {
       executionOrder.push(query);
     });
-    const mockDataSource = mock<DataSource>();
+    mockDataSource = mock<DataSource>();
     const runInTransaction = async (run: (entityManager: EntityManager) => Promise<unknown>): Promise<unknown> => run(mockEntityManager);
     (mockDataSource.transaction as jest.Mock).mockImplementation(runInTransaction);
     lock = new VehicleTelemetryConfigLock(mockDataSource);
@@ -76,6 +78,63 @@ describe('The VehicleTelemetryConfigLock class', () => {
         await act().catch(() => undefined);
 
         expect(task).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When as many changes as one instance allows are already running', () => {
+      const allowedConcurrentChanges = 4;
+      let finishRunningChange: () => void;
+      let waitingTask: jest.Mock;
+      let waitingChange: Promise<unknown>;
+
+      beforeEach(async () => {
+        const runningTask = (): Promise<void> => new Promise((resolve) => (finishRunningChange = resolve));
+
+        for (let started = 0; started < allowedConcurrentChanges; started++) {
+          void lock.runExclusive(fakeVin, runningTask);
+        }
+
+        waitingTask = jest.fn().mockResolvedValue('done');
+        waitingChange = lock.runExclusive(fakeVin, waitingTask);
+        await new Promise(setImmediate);
+      });
+
+      it('should make the next change wait without opening a transaction, so it holds no database connection', () => {
+        expect(mockDataSource.transaction).toHaveBeenCalledTimes(allowedConcurrentChanges);
+      });
+
+      it('should run the waiting change once a running one finishes', async () => {
+        finishRunningChange();
+        await waitingChange;
+
+        expect(waitingTask).toHaveBeenCalled();
+      });
+    });
+
+    describe('When the running and waiting changes leave no room', () => {
+      const changesInFlight = 12;
+      let rejectedTask: jest.Mock;
+      let act: () => Promise<unknown>;
+
+      beforeEach(() => {
+        const neverEndingTask = (): Promise<void> => new Promise(() => undefined);
+
+        for (let started = 0; started < changesInFlight; started++) {
+          void lock.runExclusive(fakeVin, neverEndingTask);
+        }
+
+        rejectedTask = jest.fn();
+        act = () => lock.runExclusive(fakeVin, rejectedTask);
+      });
+
+      it('should refuse the change as temporarily unavailable', async () => {
+        await expect(act()).rejects.toThrow(ServiceUnavailableException);
+      });
+
+      it('should not run the task', async () => {
+        await act().catch(() => undefined);
+
+        expect(rejectedTask).not.toHaveBeenCalled();
       });
     });
   });

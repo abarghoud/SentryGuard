@@ -1,9 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { Not } from 'typeorm';
 
-import { Vehicle } from '../../../entities/vehicle.entity';
 import { vehicleLocationFlagRepositoryRequirementsSymbol } from '../../alerts/interfaces/vehicle-location-flag-repository.requirements';
+import { vehicleOwnerRepositoryRequirementsSymbol } from '../../alerts/interfaces/vehicle-owner-repository.requirements';
 import type { ConsentRevokedEvent } from '../../consent/interfaces/consent-revoked-handler.interface';
 import { TelemetryConfigService } from '../telemetry-config.service';
 import { TelemetryCleanupHandler } from './telemetry-cleanup.handler';
@@ -12,8 +10,8 @@ const mockTelemetryConfigService = {
   deleteTelemetryConfigWithPartnerToken: jest.fn(),
 };
 
-const mockVehicleRepository = {
-  existsBy: jest.fn(),
+const mockVehicleOwnerRepository = {
+  findOwnersByVin: jest.fn(),
 };
 
 const mockVehicleLocationFlagRepository = {
@@ -32,8 +30,8 @@ describe('The TelemetryCleanupHandler class', () => {
           useValue: mockTelemetryConfigService,
         },
         {
-          provide: getRepositoryToken(Vehicle),
-          useValue: mockVehicleRepository,
+          provide: vehicleOwnerRepositoryRequirementsSymbol,
+          useValue: mockVehicleOwnerRepository,
         },
         {
           provide: vehicleLocationFlagRepositoryRequirementsSymbol,
@@ -45,7 +43,7 @@ describe('The TelemetryCleanupHandler class', () => {
     handler = module.get<TelemetryCleanupHandler>(TelemetryCleanupHandler);
 
     jest.clearAllMocks();
-    mockVehicleRepository.existsBy.mockResolvedValue(false);
+    mockVehicleOwnerRepository.findOwnersByVin.mockResolvedValue([]);
     mockVehicleLocationFlagRepository.deleteByVin.mockResolvedValue(undefined);
   });
 
@@ -151,7 +149,7 @@ describe('The TelemetryCleanupHandler class', () => {
       });
     });
 
-    describe('When the revoked user is the only owner of the vehicle', () => {
+    describe('When the telemetry configurations are deleted', () => {
       const event: ConsentRevokedEvent = {
         userId: 'test-user-id',
         vehicleVins: ['VIN123456789'],
@@ -162,61 +160,61 @@ describe('The TelemetryCleanupHandler class', () => {
           message: 'Telemetry configuration deleted successfully',
           success: true,
         });
-        mockVehicleRepository.existsBy.mockResolvedValue(false);
 
         await handler.handleConsentRevoked(event);
       });
 
-      it('should look for another owner of the vehicle', () => {
-        expect(mockVehicleRepository.existsBy).toHaveBeenCalledWith({
-          userId: Not('test-user-id'),
-          vin: 'VIN123456789',
-        });
+      it('should keep the stored location flags until the account is deleted', () => {
+        expect(mockVehicleLocationFlagRepository.deleteByVin).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('The handleAccountDeleted() method', () => {
+    const event: ConsentRevokedEvent = {
+      userId: 'test-user-id',
+      vehicleVins: ['VIN123456789', 'VIN987654321'],
+    };
+
+    describe('When no owner is left for the vehicles', () => {
+      beforeEach(async () => {
+        await handler.handleAccountDeleted(event);
       });
 
-      it('should delete the stored location flags of the vehicle', () => {
+      it('should look for the owners of each vehicle', () => {
+        expect(mockVehicleOwnerRepository.findOwnersByVin).toHaveBeenCalledWith('VIN987654321');
+      });
+
+      it('should delete the stored location flags of the first vehicle', () => {
         expect(mockVehicleLocationFlagRepository.deleteByVin).toHaveBeenCalledWith('VIN123456789');
+      });
+
+      it('should delete the stored location flags of the second vehicle', () => {
+        expect(mockVehicleLocationFlagRepository.deleteByVin).toHaveBeenCalledWith('VIN987654321');
       });
     });
 
-    describe('When another owner still has the vehicle', () => {
-      const event: ConsentRevokedEvent = {
-        userId: 'test-user-id',
-        vehicleVins: ['VIN123456789'],
-      };
-
+    describe('When another owner still has the vehicles', () => {
       beforeEach(async () => {
-        mockTelemetryConfigService.deleteTelemetryConfigWithPartnerToken.mockResolvedValue({
-          message: 'Telemetry configuration deleted successfully',
-          success: true,
-        });
-        mockVehicleRepository.existsBy.mockResolvedValue(true);
+        mockVehicleOwnerRepository.findOwnersByVin.mockResolvedValue([{ userId: 'co-owner-id' }]);
 
-        await handler.handleConsentRevoked(event);
+        await handler.handleAccountDeleted(event);
       });
 
-      it('should keep the stored location flags of the vehicle', () => {
+      it('should keep the stored location flags', () => {
         expect(mockVehicleLocationFlagRepository.deleteByVin).not.toHaveBeenCalled();
       });
     });
 
-    describe('When Tesla deletion fails for a vehicle with no other owner', () => {
-      const event: ConsentRevokedEvent = {
-        userId: 'test-user-id',
-        vehicleVins: ['VIN123456789'],
-      };
-
+    describe('When the flags of one vehicle cannot be deleted', () => {
       beforeEach(async () => {
-        mockTelemetryConfigService.deleteTelemetryConfigWithPartnerToken.mockRejectedValue(
-          new Error('Network error'),
-        );
-        mockVehicleRepository.existsBy.mockResolvedValue(false);
+        mockVehicleLocationFlagRepository.deleteByVin.mockRejectedValueOnce(new Error('Database unavailable'));
 
-        await handler.handleConsentRevoked(event);
+        await handler.handleAccountDeleted(event);
       });
 
-      it('should still delete the stored location flags of the vehicle', () => {
-        expect(mockVehicleLocationFlagRepository.deleteByVin).toHaveBeenCalledWith('VIN123456789');
+      it('should still delete the flags of the other vehicle', () => {
+        expect(mockVehicleLocationFlagRepository.deleteByVin).toHaveBeenCalledWith('VIN987654321');
       });
     });
   });

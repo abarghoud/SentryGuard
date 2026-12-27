@@ -36,11 +36,50 @@ export class LocationFieldsTelemetryPatcher {
     const plan = await this.planPatch(request, currentConfig);
     const result = await this.push(request, currentConfig, plan);
 
-    if (result?.success) {
+    return await this.settle(request, plan, result);
+  }
+
+  private async settle(
+    request: LocationAwareTelemetryPatch,
+    plan: LocationFieldsPatchPlan,
+    result: ConfigureTelemetryResult | null
+  ): Promise<ConfigureTelemetryResult | null> {
+    if (result === null) {
+      return await this.settleUnknownOutcome(request, plan);
+    }
+
+    if (result.success) {
       await this.completePatch(request, plan);
     }
 
     return result;
+  }
+
+  private async settleUnknownOutcome(request: LocationAwareTelemetryPatch, plan: LocationFieldsPatchPlan): Promise<ConfigureTelemetryResult | null> {
+    const configAfterwards = await this.readCurrentConfig(request);
+
+    if (configAfterwards === null) {
+      await this.vehicleLocationTracker.forget(request.vin, plan.listPlacesToForget());
+      return null;
+    }
+
+    return await this.completeIfApplied(request, plan, configAfterwards);
+  }
+
+  private async completeIfApplied(
+    request: LocationAwareTelemetryPatch,
+    plan: LocationFieldsPatchPlan,
+    configAfterwards: TelemetryConfig
+  ): Promise<ConfigureTelemetryResult | null> {
+    const isApplied = plan.isAppliedIn(this.listFields(configAfterwards));
+
+    if (!isApplied) {
+      return null;
+    }
+
+    await this.completePatch(request, plan);
+
+    return { skippedVehicle: null, success: true };
   }
 
   private async readCurrentConfig({ userId, vin }: LocationAwareTelemetryPatch): Promise<TelemetryConfig | null> {
@@ -52,7 +91,7 @@ export class LocationFieldsTelemetryPatcher {
   }
 
   private async planPatch(request: LocationAwareTelemetryPatch, currentConfig: TelemetryConfig): Promise<LocationFieldsPatchPlan> {
-    const currentFields = Object.keys(currentConfig.config?.fields ?? {});
+    const currentFields = this.listFields(currentConfig);
     const owners = await this.findOwners(request);
 
     return new LocationFieldsPatchPlan(currentFields, request, owners, this.buildLocationFieldConfig());
@@ -93,6 +132,10 @@ export class LocationFieldsTelemetryPatcher {
     const otherOwners = owners.filter((owner) => owner.userId !== ownerSettingsToSave.userId);
 
     return [...otherOwners, ownerSettingsToSave];
+  }
+
+  private listFields(telemetryConfig: TelemetryConfig): string[] {
+    return Object.keys(telemetryConfig.config?.fields ?? {});
   }
 
   private buildLocationFieldConfig(): TelemetryFieldConfig {

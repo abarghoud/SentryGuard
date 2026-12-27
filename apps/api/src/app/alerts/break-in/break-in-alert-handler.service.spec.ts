@@ -1,5 +1,4 @@
 import { mock, MockProxy } from 'jest-mock-extended';
-import { Repository } from 'typeorm';
 
 import { BreakInAlertHandlerService } from './break-in-alert-handler.service';
 import { BreakInEventTrackerService } from './break-in-event-tracker.service';
@@ -11,8 +10,8 @@ import {
 import { CounterMeasureNotifierService } from './counter-measure-notifier.service';
 import { BreakInDetectionGroupResolver } from './break-in-detection-group-resolver.service';
 import { QuietPlace } from '../enums/quiet-place.enum';
-import { Vehicle } from '../../../entities/vehicle.entity';
 import { VehicleLocationFlagRepositoryRequirements } from '../interfaces/vehicle-location-flag-repository.requirements';
+import { VehicleOwnerRepositoryRequirements } from '../interfaces/vehicle-owner-repository.requirements';
 import { QuietLocationAlertFilter } from '../quiet-locations/quiet-location-alert-filter.service';
 import { VehicleLocationTracker } from '../quiet-locations/vehicle-location-tracker.service';
 import { VehicleAlertNotifierService } from '../common/vehicle-alert-notifier.service';
@@ -61,7 +60,6 @@ describe('The BreakInAlertHandlerService class', () => {
   let mockCounterMeasureNotifier: MockProxy<CounterMeasureNotifierService>;
   let mockSentryModeStateTracker: MockProxy<SentryModeStateTrackerService>;
   let mockVehicleLocationFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
-  let mockVehicleRepository: MockProxy<Repository<Vehicle>>;
 
   const buildMessage = (key: string, value: Partial<TelemetryValue>, offsetMs: number): TelemetryMessage => {
     const message = new TelemetryMessage();
@@ -104,8 +102,6 @@ describe('The BreakInAlertHandlerService class', () => {
     mockSentryModeStateTracker.wasSentryModeActiveAt.mockReturnValue(false);
     mockVehicleLocationFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
     mockVehicleLocationFlagRepository.findByVin.mockResolvedValue([]);
-    mockVehicleRepository = mock<Repository<Vehicle>>();
-    mockVehicleRepository.existsBy.mockResolvedValue(true);
 
     service = new BreakInAlertHandlerService(
       mockAlertNotifier,
@@ -114,7 +110,7 @@ describe('The BreakInAlertHandlerService class', () => {
       mockAutoSentryService,
       new BreakInDetectionGroupResolver(
         mockDetectionSettingsService,
-        new QuietLocationAlertFilter(new VehicleLocationTracker(mockVehicleLocationFlagRepository, mockVehicleRepository))
+        new QuietLocationAlertFilter(new VehicleLocationTracker(mockVehicleLocationFlagRepository, mock<VehicleOwnerRepositoryRequirements>()))
       ),
       mockCounterMeasureNotifier,
       mockSentryModeStateTracker

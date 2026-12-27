@@ -3,7 +3,6 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { TextVariant, textStyle } from '../design/typography';
 import { isTabBarFloating, useHorizontalScreenInsets } from '../design/use-screen-inset';
 import { AppTabParamList, MainStackParamList } from '../navigation';
 import { useTheme } from '../theme';
@@ -20,6 +19,7 @@ import { SettingsScreen } from '../../screens/SettingsScreen';
 import { SupportersScreen } from '../../screens/SupportersScreen';
 import { TelegramSettingsScreen } from '../../screens/TelegramSettingsScreen';
 import { VehicleDetailScreen } from '../../screens/VehicleDetailScreen';
+import { useMainStackScreenOptions } from './use-main-stack-screen-options';
 
 const Tabs = createBottomTabNavigator<AppTabParamList>();
 const MainStack = createNativeStackNavigator<MainStackParamList>();
@@ -27,19 +27,10 @@ const MainStack = createNativeStackNavigator<MainStackParamList>();
 export function MainScreen({ onLogout }: { onLogout(): Promise<void> }): JSX.Element {
   const { colors } = useTheme();
   const { t } = useTranslation();
-  const horizontalScreenInsets = useHorizontalScreenInsets();
+  const mainStackScreenOptions = useMainStackScreenOptions();
 
   return (
-    <MainStack.Navigator
-      screenOptions={{
-        contentStyle: [{ backgroundColor: colors.systemGroupedBackground }, horizontalScreenInsets],
-        headerTintColor: colors.accent,
-        headerTitleStyle: { color: colors.label, fontSize: textStyle(TextVariant.Headline).fontSize, fontWeight: '600' },
-        headerStyle: { backgroundColor: colors.systemGroupedBackground },
-        headerShadowVisible: false,
-        headerBackButtonDisplayMode: 'minimal',
-      }}
-    >
+    <MainStack.Navigator screenOptions={mainStackScreenOptions}>
       <MainStack.Screen name="Tabs" options={{ contentStyle: { backgroundColor: colors.systemGroupedBackground }, headerShown: false }}>
         {() => <AppTabs onLogout={onLogout} />}
       </MainStack.Screen>

@@ -5,7 +5,7 @@ export interface GetConsentStatusRequirements {
 }
 
 export interface GetConsentTextRequirements {
-  execute(locale?: string): Promise<ConsentTextResponse>;
+  execute(locale?: string, acceptedVersion?: string): Promise<ConsentTextResponse>;
 }
 
 export interface AcceptConsentRequirements {

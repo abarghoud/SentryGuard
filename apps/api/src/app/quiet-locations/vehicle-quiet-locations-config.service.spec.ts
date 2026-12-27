@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { Vehicle } from '../../entities/vehicle.entity';
 import { QuietPlace } from '../alerts/enums/quiet-place.enum';
 import { VehicleLocationFlagRepositoryRequirements } from '../alerts/interfaces/vehicle-location-flag-repository.requirements';
+import { VehicleOwnerRepositoryRequirements } from '../alerts/interfaces/vehicle-owner-repository.requirements';
 import { VehicleLocationTracker } from '../alerts/quiet-locations/vehicle-location-tracker.service';
 import { LocationFieldsTelemetryPatcher } from '../telemetry/location-fields-telemetry-patcher.service';
 import { TelemetryConfigService } from '../telemetry/telemetry-config.service';
@@ -52,7 +53,7 @@ describe('The VehicleQuietLocationsConfigService class', () => {
     mockConfigLock.runExclusive.mockImplementation((_vin, task) => task());
     const patcher = new LocationFieldsTelemetryPatcher(
       mockTelemetryConfigService,
-      new VehicleLocationTracker(mockVehicleLocationFlagRepository, mockVehicleRepository),
+      new VehicleLocationTracker(mockVehicleLocationFlagRepository, mock<VehicleOwnerRepositoryRequirements>()),
       mockConfigLock,
       mockVehicleRepository
     );
@@ -171,6 +172,72 @@ describe('The VehicleQuietLocationsConfigService class', () => {
         await act().catch(() => undefined);
 
         expect(mockVehicleRepository.update).not.toHaveBeenCalled();
+      });
+
+      it('should keep the stored places, since the vehicle still streams them', async () => {
+        await act().catch(() => undefined);
+
+        expect(mockVehicleLocationFlagRepository.forget).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When the answer of Tesla is lost although the configuration was applied', () => {
+      const appliedConfig: TelemetryConfig = {
+        config: {
+          ca: 'ca',
+          fields: { SentryMode: { interval_seconds: 30 }, LocatedAtFavorite: locationField, LocatedAtHome: locationField },
+          hostname: 'host',
+        },
+      };
+      let result: UpdateQuietLocationsResult;
+
+      beforeEach(async () => {
+        mockTelemetryConfigService.applyTelemetryFieldPatch.mockResolvedValue(null);
+        mockTelemetryConfigService.checkTelemetryConfig.mockResolvedValueOnce(monitoredConfig).mockResolvedValueOnce(appliedConfig);
+
+        result = await service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
+      });
+
+      it('should read the configuration again to learn what Tesla holds', () => {
+        expect(mockTelemetryConfigService.checkTelemetryConfig).toHaveBeenCalledTimes(2);
+      });
+
+      it('should save the settings the vehicle already follows', () => {
+        expect(mockVehicleRepository.update).toHaveBeenCalledWith({ userId: fakeUserId, vin: fakeVin }, expectedSettings);
+      });
+
+      it('should forget the place that is no longer streamed', () => {
+        expect(mockVehicleLocationFlagRepository.forget).toHaveBeenCalledWith(fakeVin, [QuietPlace.Work]);
+      });
+
+      it('should return the saved settings', () => {
+        expect(result).toStrictEqual({ ...expectedSettings, success: true });
+      });
+    });
+
+    describe('When the answer of Tesla is lost and the configuration cannot be read again', () => {
+      let act: () => Promise<UpdateQuietLocationsResult>;
+
+      beforeEach(() => {
+        mockTelemetryConfigService.applyTelemetryFieldPatch.mockResolvedValue(null);
+        mockTelemetryConfigService.checkTelemetryConfig.mockResolvedValueOnce(monitoredConfig).mockResolvedValueOnce(null);
+        act = () => service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
+      });
+
+      it('should throw a bad gateway exception', async () => {
+        await expect(act()).rejects.toThrow(BadGatewayException);
+      });
+
+      it('should not save the settings', async () => {
+        await act().catch(() => undefined);
+
+        expect(mockVehicleRepository.update).not.toHaveBeenCalled();
+      });
+
+      it('should forget the place the vehicle may have stopped streaming, so a stale value never pauses an alert', async () => {
+        await act().catch(() => undefined);
+
+        expect(mockVehicleLocationFlagRepository.forget).toHaveBeenCalledWith(fakeVin, [QuietPlace.Work]);
       });
     });
 

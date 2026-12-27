@@ -1,10 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
 
-import { Vehicle } from '../../../entities/vehicle.entity';
+import { CaughtError } from '../../../common/utils/caught-error';
 import type { VehicleLocationFlagRepositoryRequirements } from '../../alerts/interfaces/vehicle-location-flag-repository.requirements';
 import { vehicleLocationFlagRepositoryRequirementsSymbol } from '../../alerts/interfaces/vehicle-location-flag-repository.requirements';
+import type { VehicleOwnerRepositoryRequirements } from '../../alerts/interfaces/vehicle-owner-repository.requirements';
+import { vehicleOwnerRepositoryRequirementsSymbol } from '../../alerts/interfaces/vehicle-owner-repository.requirements';
 import type {
   ConsentRevokedHandler,
   ConsentRevokedEvent,
@@ -17,10 +17,10 @@ export class TelemetryCleanupHandler implements ConsentRevokedHandler {
 
   constructor(
     private readonly telemetryConfigService: TelemetryConfigService,
-    @InjectRepository(Vehicle)
-    private readonly vehicleRepository: Repository<Vehicle>,
     @Inject(vehicleLocationFlagRepositoryRequirementsSymbol)
-    private readonly vehicleLocationFlagRepository: VehicleLocationFlagRepositoryRequirements
+    private readonly vehicleLocationFlagRepository: VehicleLocationFlagRepositoryRequirements,
+    @Inject(vehicleOwnerRepositoryRequirementsSymbol)
+    private readonly vehicleOwnerRepository: VehicleOwnerRepositoryRequirements
   ) {}
 
   public async handleConsentRevoked(event: ConsentRevokedEvent): Promise<void> {
@@ -28,16 +28,17 @@ export class TelemetryCleanupHandler implements ConsentRevokedHandler {
       `Handling consent revoked event for user ${event.userId} with ${event.vehicleVins.length} vehicle(s)`
     );
 
-    const cleanupTasks = event.vehicleVins.map((vin) => this.cleanupVehicle(event.userId, vin));
+    const deletions = event.vehicleVins.map((vin) => this.deleteTelemetryConfig(vin));
 
-    await Promise.allSettled(cleanupTasks);
+    await Promise.allSettled(deletions);
 
     this.logger.log(`Finished processing consent revoked event for user ${event.userId}`);
   }
 
-  private async cleanupVehicle(userId: string, vin: string): Promise<void> {
-    await this.deleteTelemetryConfig(vin);
-    await this.purgeLocationFlagsIfUnowned(userId, vin);
+  public async handleAccountDeleted(event: ConsentRevokedEvent): Promise<void> {
+    const purges = event.vehicleVins.map((vin) => this.purgeLocationFlagsIfUnowned(vin));
+
+    await Promise.allSettled(purges);
   }
 
   private async deleteTelemetryConfig(vin: string): Promise<void> {
@@ -59,30 +60,28 @@ export class TelemetryCleanupHandler implements ConsentRevokedHandler {
     this.logger.warn(`Failed to delete telemetry config for vehicle ${vin}: ${result.message}`);
   }
 
-  private async purgeLocationFlagsIfUnowned(userId: string, vin: string): Promise<void> {
+  private async purgeLocationFlagsIfUnowned(vin: string): Promise<void> {
     try {
-      await this.deleteFlagsWhenUnowned(userId, vin);
+      await this.deleteFlagsWhenUnowned(vin);
     } catch (error) {
       this.logCleanupError('location flags', vin, error);
     }
   }
 
-  private async deleteFlagsWhenUnowned(userId: string, vin: string): Promise<void> {
-    if (await this.hasOtherOwner(userId, vin)) {
+  private async deleteFlagsWhenUnowned(vin: string): Promise<void> {
+    const owners = await this.vehicleOwnerRepository.findOwnersByVin(vin);
+    const hasOwnerLeft = owners.length > 0;
+
+    if (hasOwnerLeft) {
       return;
     }
 
     await this.vehicleLocationFlagRepository.deleteByVin(vin);
   }
 
-  private async hasOtherOwner(userId: string, vin: string): Promise<boolean> {
-    return await this.vehicleRepository.existsBy({ userId: Not(userId), vin });
-  }
-
   private logCleanupError(subject: string, vin: string, error: unknown): void {
-    this.logger.error(
-      `Error deleting ${subject} for vehicle ${vin}:`,
-      error instanceof Error ? error.message : String(error)
-    );
+    const reason = new CaughtError(error).describe();
+
+    this.logger.error(`Error deleting ${subject} for vehicle ${vin}: ${reason}`);
   }
 }

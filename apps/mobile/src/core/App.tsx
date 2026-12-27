@@ -82,6 +82,7 @@ function SessionQueryBoundary(): JSX.Element {
         appLogger.info('app', 'App became active');
         void pushNotificationService.configure();
         void queryClient.invalidateQueries({ queryKey: ['alerts'] });
+        void queryClient.invalidateQueries({ queryKey: ['consent-status'] });
       }
     });
 

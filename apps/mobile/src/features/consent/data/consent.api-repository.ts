@@ -9,8 +9,10 @@ export class ConsentApiRepository implements ConsentRepositoryRequirements {
     return this.client.request<ConsentStatus>('/consent/current');
   }
 
-  public async getConsentText(locale = 'fr'): Promise<ConsentTextResponse> {
-    return this.client.request<ConsentTextResponse>(`/consent/text?locale=${locale}`);
+  public async getConsentText(locale = 'fr', acceptedVersion?: string): Promise<ConsentTextResponse> {
+    const acceptedVersionParameter = acceptedVersion ? `&acceptedVersion=${encodeURIComponent(acceptedVersion)}` : '';
+
+    return this.client.request<ConsentTextResponse>(`/consent/text?locale=${locale}${acceptedVersionParameter}`);
   }
 
   public async acceptConsent(consent: ConsentAcceptRequest): Promise<{ success: boolean }> {

@@ -1,12 +1,11 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { mock, MockProxy } from 'jest-mock-extended';
-import { Repository } from 'typeorm';
 
-import { Vehicle } from '../../../entities/vehicle.entity';
 import { TelemetryMessage } from '../../telemetry/models/telemetry-message.model';
 import { QuietPlace } from '../enums/quiet-place.enum';
 import { VehicleLocationFlagRepositoryRequirements } from '../interfaces/vehicle-location-flag-repository.requirements';
+import { VehicleOwnerRepositoryRequirements } from '../interfaces/vehicle-owner-repository.requirements';
 import { VehicleLocationTracker } from './vehicle-location-tracker.service';
 
 describe('The VehicleLocationTracker class', () => {
@@ -19,14 +18,14 @@ describe('The VehicleLocationTracker class', () => {
 
   let tracker: VehicleLocationTracker;
   let mockFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
-  let mockVehicleRepository: MockProxy<Repository<Vehicle>>;
+  let mockVehicleOwnerRepository: MockProxy<VehicleOwnerRepositoryRequirements>;
 
   beforeEach(() => {
     mockFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
     mockFlagRepository.findByVin.mockResolvedValue([]);
-    mockVehicleRepository = mock<Repository<Vehicle>>();
-    mockVehicleRepository.existsBy.mockResolvedValue(true);
-    tracker = new VehicleLocationTracker(mockFlagRepository, mockVehicleRepository);
+    mockVehicleOwnerRepository = mock<VehicleOwnerRepositoryRequirements>();
+    mockVehicleOwnerRepository.findOwnersByVin.mockResolvedValue([{ userId: 'user-1' }]);
+    tracker = new VehicleLocationTracker(mockFlagRepository, mockVehicleOwnerRepository);
   });
 
   describe('The handle() method', () => {
@@ -39,8 +38,8 @@ describe('The VehicleLocationTracker class', () => {
         expect(mockFlagRepository.record).not.toHaveBeenCalled();
       });
 
-      it('should not look the vehicle up', () => {
-        expect(mockVehicleRepository.existsBy).not.toHaveBeenCalled();
+      it('should not look for the owners of the vehicle', () => {
+        expect(mockVehicleOwnerRepository.findOwnersByVin).not.toHaveBeenCalled();
       });
     });
 
@@ -54,9 +53,9 @@ describe('The VehicleLocationTracker class', () => {
       });
     });
 
-    describe('When no owner is registered for the vehicle', () => {
+    describe('When the vehicle has no owner', () => {
       beforeEach(async () => {
-        mockVehicleRepository.existsBy.mockResolvedValue(false);
+        mockVehicleOwnerRepository.findOwnersByVin.mockResolvedValue([]);
 
         await tracker.handle(atHomeMessage);
       });
