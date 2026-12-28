@@ -32,6 +32,6 @@ RUN chown -R vehicleuser:vehicleuser /config /entrypoint.sh
 USER vehicleuser
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD pgrep tesla-http-proxy || exit 1
+  CMD ["pgrep", "-f", "/usr/local/bin/tesla-http-proxy"]
 
 ENTRYPOINT ["/entrypoint.sh"]
