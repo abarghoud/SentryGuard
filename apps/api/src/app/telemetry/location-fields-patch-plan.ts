@@ -36,6 +36,14 @@ export class LocationFieldsPatchPlan {
     };
   }
 
+  public isAppliedIn(streamedFields: string[]): boolean {
+    const { fieldsToDelete, fieldsToUpsert } = this.buildPatch();
+    const hasEveryRequestedField = Object.keys(fieldsToUpsert).every((field) => streamedFields.includes(field));
+    const hasNoDeletedField = fieldsToDelete.every((field) => !streamedFields.includes(field));
+
+    return hasEveryRequestedField && hasNoDeletedField;
+  }
+
   public listPlacesToForget(): QuietPlace[] {
     return this.isMonitoringStarting ? ALL_QUIET_PLACES : this.streamedPlaces.listUnstreamed();
   }

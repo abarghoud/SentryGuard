@@ -1,9 +1,11 @@
+import { NotFoundException } from '@nestjs/common';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { Repository } from 'typeorm';
 
 import { Vehicle } from '../../entities/vehicle.entity';
 import { QuietPlace } from '../alerts/enums/quiet-place.enum';
 import { VehicleLocationFlagRepositoryRequirements } from '../alerts/interfaces/vehicle-location-flag-repository.requirements';
+import { VehicleOwnerRepositoryRequirements } from '../alerts/interfaces/vehicle-owner-repository.requirements';
 import { VehicleLocationTracker } from '../alerts/quiet-locations/vehicle-location-tracker.service';
 import { LocationFieldsTelemetryPatcher } from './location-fields-telemetry-patcher.service';
 import { SentryModeConfigService } from './sentry-mode-config.service';
@@ -21,6 +23,7 @@ describe('The SentryModeConfigService class', () => {
   const noConfig: TelemetryConfig = { config: null };
 
   let service: SentryModeConfigService;
+  let patcher: LocationFieldsTelemetryPatcher;
   let mockTelemetryConfigService: MockProxy<TelemetryConfigService>;
   let mockVehicleRepository: MockProxy<Repository<Vehicle>>;
   let mockVehicleLocationFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
@@ -32,16 +35,18 @@ describe('The SentryModeConfigService class', () => {
     mockTelemetryConfigService.applyTelemetryFieldPatch.mockResolvedValue({ success: true });
     mockVehicleRepository = mock<Repository<Vehicle>>();
     mockVehicleRepository.find.mockResolvedValue([]);
+    mockVehicleRepository.existsBy.mockResolvedValue(true);
     mockVehicleLocationFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
     mockConfigLock = mock<VehicleTelemetryConfigLock>();
     mockConfigLock.runExclusive.mockImplementation((_vin, task) => task());
-    const patcher = new LocationFieldsTelemetryPatcher(
+    patcher = new LocationFieldsTelemetryPatcher(
       mockTelemetryConfigService,
-      new VehicleLocationTracker(mockVehicleLocationFlagRepository),
+      new VehicleLocationTracker(mockVehicleLocationFlagRepository, mock<VehicleOwnerRepositoryRequirements>()),
       mockConfigLock,
       mockVehicleRepository
     );
-    service = new SentryModeConfigService(mockTelemetryConfigService, patcher);
+    jest.spyOn(patcher, 'patch');
+    service = new SentryModeConfigService(mockTelemetryConfigService, patcher, mockVehicleRepository);
   });
 
   describe('The configureTelemetry() method', () => {
@@ -167,6 +172,25 @@ describe('The SentryModeConfigService class', () => {
 
       it('should return the failure', () => {
         expect(result).toEqual({ success: false });
+      });
+    });
+
+    describe('When the vehicle does not belong to the user', () => {
+      let act: () => Promise<ConfigureTelemetryResult | null>;
+
+      beforeEach(() => {
+        mockVehicleRepository.existsBy.mockResolvedValue(false);
+        act = async () => await service.configureTelemetry(vin, userId);
+      });
+
+      it('should reject with NotFoundException', async () => {
+        await expect(act()).rejects.toThrow(NotFoundException);
+      });
+
+      it('should not call the patcher', async () => {
+        await act().catch(() => undefined);
+
+        expect(patcher.patch).not.toHaveBeenCalled();
       });
     });
   });
@@ -298,6 +322,25 @@ describe('The SentryModeConfigService class', () => {
 
       it('should not update vehicle telemetry status', () => {
         expect(mockTelemetryConfigService.updateVehicleTelemetryStatus).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('When the vehicle does not belong to the user', () => {
+      let act: () => Promise<DeleteTelemetryConfigResponse>;
+
+      beforeEach(() => {
+        mockVehicleRepository.existsBy.mockResolvedValue(false);
+        act = async () => await service.removeTelemetry(vin, userId);
+      });
+
+      it('should reject with NotFoundException', async () => {
+        await expect(act()).rejects.toThrow(NotFoundException);
+      });
+
+      it('should not call the patcher', async () => {
+        await act().catch(() => undefined);
+
+        expect(patcher.patch).not.toHaveBeenCalled();
       });
     });
   });

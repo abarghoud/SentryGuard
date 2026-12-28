@@ -11,6 +11,7 @@ import { CounterMeasureNotifierService } from './counter-measure-notifier.servic
 import { BreakInDetectionGroupResolver } from './break-in-detection-group-resolver.service';
 import { QuietPlace } from '../enums/quiet-place.enum';
 import { VehicleLocationFlagRepositoryRequirements } from '../interfaces/vehicle-location-flag-repository.requirements';
+import { VehicleOwnerRepositoryRequirements } from '../interfaces/vehicle-owner-repository.requirements';
 import { QuietLocationAlertFilter } from '../quiet-locations/quiet-location-alert-filter.service';
 import { VehicleLocationTracker } from '../quiet-locations/vehicle-location-tracker.service';
 import { VehicleAlertNotifierService } from '../common/vehicle-alert-notifier.service';
@@ -109,7 +110,7 @@ describe('The BreakInAlertHandlerService class', () => {
       mockAutoSentryService,
       new BreakInDetectionGroupResolver(
         mockDetectionSettingsService,
-        new QuietLocationAlertFilter(new VehicleLocationTracker(mockVehicleLocationFlagRepository))
+        new QuietLocationAlertFilter(new VehicleLocationTracker(mockVehicleLocationFlagRepository, mock<VehicleOwnerRepositoryRequirements>()))
       ),
       mockCounterMeasureNotifier,
       mockSentryModeStateTracker

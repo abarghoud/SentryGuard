@@ -5,6 +5,7 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { TelemetryMessage } from '../../telemetry/models/telemetry-message.model';
 import { QuietPlace } from '../enums/quiet-place.enum';
 import { VehicleLocationFlagRepositoryRequirements } from '../interfaces/vehicle-location-flag-repository.requirements';
+import { VehicleOwnerRepositoryRequirements } from '../interfaces/vehicle-owner-repository.requirements';
 import { VehicleLocationTracker } from './vehicle-location-tracker.service';
 
 describe('The VehicleLocationTracker class', () => {
@@ -17,11 +18,14 @@ describe('The VehicleLocationTracker class', () => {
 
   let tracker: VehicleLocationTracker;
   let mockFlagRepository: MockProxy<VehicleLocationFlagRepositoryRequirements>;
+  let mockVehicleOwnerRepository: MockProxy<VehicleOwnerRepositoryRequirements>;
 
   beforeEach(() => {
     mockFlagRepository = mock<VehicleLocationFlagRepositoryRequirements>();
     mockFlagRepository.findByVin.mockResolvedValue([]);
-    tracker = new VehicleLocationTracker(mockFlagRepository);
+    mockVehicleOwnerRepository = mock<VehicleOwnerRepositoryRequirements>();
+    mockVehicleOwnerRepository.findOwnersByVin.mockResolvedValue([{ userId: 'user-1' }]);
+    tracker = new VehicleLocationTracker(mockFlagRepository, mockVehicleOwnerRepository);
   });
 
   describe('The handle() method', () => {
@@ -33,6 +37,10 @@ describe('The VehicleLocationTracker class', () => {
       it('should not store anything', () => {
         expect(mockFlagRepository.record).not.toHaveBeenCalled();
       });
+
+      it('should not look for the owners of the vehicle', () => {
+        expect(mockVehicleOwnerRepository.findOwnersByVin).not.toHaveBeenCalled();
+      });
     });
 
     describe('When the message reports the vehicle at home', () => {
@@ -42,6 +50,18 @@ describe('The VehicleLocationTracker class', () => {
 
       it('should store the place with the time the vehicle observed it', () => {
         expect(mockFlagRepository.record).toHaveBeenCalledWith(fakeVin, { isPresent: true, place: QuietPlace.Home }, new Date(fakeCreatedAt));
+      });
+    });
+
+    describe('When the vehicle has no owner', () => {
+      beforeEach(async () => {
+        mockVehicleOwnerRepository.findOwnersByVin.mockResolvedValue([]);
+
+        await tracker.handle(atHomeMessage);
+      });
+
+      it('should not store anything', () => {
+        expect(mockFlagRepository.record).not.toHaveBeenCalled();
       });
     });
 

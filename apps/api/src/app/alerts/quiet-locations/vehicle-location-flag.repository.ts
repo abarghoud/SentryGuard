@@ -33,6 +33,10 @@ export class VehicleLocationFlagRepository implements VehicleLocationFlagReposit
     await this.flagRepository.update({ place: In(places), vin }, { is_present: null });
   }
 
+  public async deleteByVin(vin: string): Promise<void> {
+    await this.flagRepository.delete({ vin });
+  }
+
   public async deleteObservedBefore(cutoff: Date): Promise<number> {
     const result = await this.flagRepository.delete({ observed_at: LessThan(cutoff) });
 

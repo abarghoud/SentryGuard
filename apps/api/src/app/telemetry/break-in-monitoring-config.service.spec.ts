@@ -17,6 +17,10 @@ import {
   VehicleLocationFlagRepositoryRequirements,
   vehicleLocationFlagRepositoryRequirementsSymbol,
 } from '../alerts/interfaces/vehicle-location-flag-repository.requirements';
+import {
+  VehicleOwnerRepositoryRequirements,
+  vehicleOwnerRepositoryRequirementsSymbol,
+} from '../alerts/interfaces/vehicle-owner-repository.requirements';
 import { VehicleLocationTracker } from '../alerts/quiet-locations/vehicle-location-tracker.service';
 import { TelemetryConfig } from './telemetry-config.types';
 import { VehicleTelemetryConfigLock } from './vehicle-telemetry-config-lock.service';
@@ -53,6 +57,7 @@ describe('The BreakInMonitoringConfigService class', () => {
         LocationFieldsTelemetryPatcher,
         VehicleLocationTracker,
         { provide: vehicleLocationFlagRepositoryRequirementsSymbol, useValue: mockVehicleLocationFlagRepository },
+        { provide: vehicleOwnerRepositoryRequirementsSymbol, useValue: mock<VehicleOwnerRepositoryRequirements>() },
         { provide: TelemetryConfigService, useValue: mockTelemetryConfigService },
         { provide: VehicleTelemetryConfigLock, useValue: mockConfigLock },
         { provide: getRepositoryToken(Vehicle), useValue: mockVehicleRepository },

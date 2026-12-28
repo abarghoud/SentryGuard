@@ -32,6 +32,10 @@ import {
   VehicleLocationFlagRepositoryRequirements,
   vehicleLocationFlagRepositoryRequirementsSymbol,
 } from '../interfaces/vehicle-location-flag-repository.requirements';
+import {
+  VehicleOwnerRepositoryRequirements,
+  vehicleOwnerRepositoryRequirementsSymbol,
+} from '../interfaces/vehicle-owner-repository.requirements';
 import { QuietLocationAlertFilter } from '../quiet-locations/quiet-location-alert-filter.service';
 import { VehicleLocationTracker } from '../quiet-locations/vehicle-location-tracker.service';
 
@@ -92,6 +96,7 @@ describe('The VehicleAlertNotifierService class', () => {
         QuietLocationAlertFilter,
         VehicleLocationTracker,
         { provide: vehicleLocationFlagRepositoryRequirementsSymbol, useValue: mockVehicleLocationFlagRepository },
+        { provide: vehicleOwnerRepositoryRequirementsSymbol, useValue: mock<VehicleOwnerRepositoryRequirements>() },
         UserAlertNotificationService,
         AlertChannelDeliveryService,
         { provide: AlertNotificationStateService, useValue: mockAlertNotificationStateService },

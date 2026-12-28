@@ -9,6 +9,7 @@ export enum AppTab {
 
 export type RootStackParamList = {
   Auth: undefined;
+  DeleteAccount: undefined;
   Main: undefined;
 };
 

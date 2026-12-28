@@ -103,4 +103,20 @@ describe('The LocationFieldsPatchPlan class', () => {
       expect(plan.isNoop()).toBe(false);
     });
   });
+
+  describe('When the configuration is read again after a push whose answer was lost', () => {
+    const plan = buildPlan(['SentryMode', 'LocatedAtWork'], noRequestedChange);
+
+    it('should recognize a configuration that holds the requested fields and none of the deleted ones', () => {
+      expect(plan.isAppliedIn(['SentryMode', 'LocatedAtHome'])).toBe(true);
+    });
+
+    it('should not recognize a configuration that still holds a deleted field', () => {
+      expect(plan.isAppliedIn(['SentryMode', 'LocatedAtHome', 'LocatedAtWork'])).toBe(false);
+    });
+
+    it('should not recognize a configuration that lacks a requested field', () => {
+      expect(plan.isAppliedIn(['SentryMode'])).toBe(false);
+    });
+  });
 });
