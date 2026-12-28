@@ -3,6 +3,6 @@ import { ConsentAcceptRequest, ConsentStatus, ConsentTextResponse } from './enti
 export interface ConsentRepositoryRequirements {
   acceptConsent(consent: ConsentAcceptRequest): Promise<{ success: boolean }>;
   getConsentStatus(): Promise<ConsentStatus>;
-  getConsentText(locale?: string): Promise<ConsentTextResponse>;
+  getConsentText(locale?: string, acceptedVersion?: string): Promise<ConsentTextResponse>;
   revokeConsent(): Promise<{ success: boolean }>;
 }

@@ -363,4 +363,34 @@ describe('TelemetryMessage Model', () => {
     });
   });
 
+  describe('The getBooleanValue() method', () => {
+    const buildMessage = (value: Record<string, unknown>): TelemetryMessage =>
+      plainToClass(TelemetryMessage, {
+        data: [{ key: 'LocatedAtHome', value }],
+        createdAt: '2025-11-26T16:57:07.330713028Z',
+        vin: '123',
+        isResend: false
+      });
+
+    it('should return the boolean value when the datum carries a booleanValue', () => {
+      expect(buildMessage({ booleanValue: true }).getBooleanValue('LocatedAtHome')).toBe(true);
+    });
+
+    it('should parse a "false" stringValue as false', () => {
+      expect(buildMessage({ stringValue: 'false' }).getBooleanValue('LocatedAtHome')).toBe(false);
+    });
+
+    it('should return null when the datum is not a boolean', () => {
+      expect(buildMessage({ stringValue: 'Invalid' }).getBooleanValue('LocatedAtHome')).toBeNull();
+    });
+
+    it('should return null when the key is absent', () => {
+      expect(buildMessage({ booleanValue: true }).getBooleanValue('LocatedAtWork')).toBeNull();
+    });
+
+    it('should treat location context fields as monitored fields', () => {
+      expect(buildMessage({ booleanValue: true }).validateContainsAnyMonitoredField()).toBe(true);
+    });
+  });
+
 });

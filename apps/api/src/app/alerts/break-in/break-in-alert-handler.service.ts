@@ -12,11 +12,8 @@ import { CounterMeasure } from '../enums/counter-measure.enum';
 import { OffensiveResponse } from '../enums/offensive-response.enum';
 
 import { BreakInEventTrackerService, BreakInTrackedEvent, BreakInTrigger } from './break-in-event-tracker.service';
-import {
-  BreakInDetectionGroup,
-  BreakInDetectionVehicle,
-  VehicleBreakInDetectionSettingsService,
-} from './vehicle-break-in-detection-settings.service';
+import { BreakInDetectionGroup, BreakInDetectionVehicle } from './vehicle-break-in-detection-settings.service';
+import { BreakInDetectionGroupResolver } from './break-in-detection-group-resolver.service';
 import { CounterMeasureNotifierService } from './counter-measure-notifier.service';
 
 const OFFENSIVE_COUNTER_MEASURES: Partial<Record<OffensiveResponse, CounterMeasure>> = {
@@ -34,7 +31,7 @@ export class BreakInAlertHandlerService implements TelemetryEventHandler {
     private readonly eventTracker: BreakInEventTrackerService,
     private readonly offensiveResponseService: AlertsOffensiveResponseService,
     private readonly autoSentryService: AlertsAutoSentryService,
-    private readonly detectionSettingsService: VehicleBreakInDetectionSettingsService,
+    private readonly detectionGroupResolver: BreakInDetectionGroupResolver,
     private readonly counterMeasureNotifier: CounterMeasureNotifierService,
     private readonly sentryModeStateTracker: SentryModeStateTrackerService,
   ) {}
@@ -115,7 +112,7 @@ export class BreakInAlertHandlerService implements TelemetryEventHandler {
 
   private async findDetectionGroups(vin: string): Promise<BreakInDetectionGroup[]> {
     try {
-      return await this.detectionSettingsService.findGroupsByVin(vin);
+      return await this.detectionGroupResolver.findGroups(vin);
     } catch (error) {
       this.logger.error(`Failed to load the break-in detection settings for VIN ${vin}:`, error);
       return [];
@@ -192,15 +189,18 @@ export class BreakInAlertHandlerService implements TelemetryEventHandler {
     group: BreakInDetectionGroup
   ): Promise<void> {
     const { correlationId, vin } = telemetryMessage;
+    const dueGroup = await this.detectionGroupResolver.excludeQuietOwners(telemetryMessage, group);
 
-    if (this.isFalsePositive(vin, trigger, 'break-in counter-measures')) {
+    const hasNoOwnerLeft = dueGroup.vehicles.length === 0;
+
+    if (hasNoOwnerLeft || this.isFalsePositive(vin, trigger, 'break-in counter-measures')) {
       return;
     }
 
-    const counterMeasures = await this.triggerCounterMeasures(vin, trigger, group);
+    const counterMeasures = await this.triggerCounterMeasures(vin, trigger, dueGroup);
 
     if (counterMeasures.length > 0) {
-      this.counterMeasureNotifier.notify(vin, group.vehicles, counterMeasures, correlationId);
+      this.counterMeasureNotifier.notify(vin, dueGroup.vehicles, counterMeasures, correlationId);
     }
   }
 

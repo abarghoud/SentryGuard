@@ -2,7 +2,7 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { BreakInSensitivity } from '@sentryguard/vehicles-domain';
 
 import { ApiClientRequirements } from '../../../core/api/api-client';
-import { OffensiveResponse, Vehicle, VehicleActionResponse } from '../domain/entities';
+import { OffensiveResponse, QuietLocations, Vehicle, VehicleActionResponse } from '../domain/entities';
 import { VehicleApiRepository } from './vehicle.api-repository';
 
 describe('The VehicleApiRepository class', () => {
@@ -175,6 +175,22 @@ describe('The VehicleApiRepository class', () => {
           }),
           method: 'PATCH',
         });
+      });
+    });
+  });
+
+  describe('The updateQuietLocations() method', () => {
+    const fakeQuietLocations: QuietLocations = { favorites: false, home: true, includeBreakIn: false, work: true };
+
+    beforeEach(async () => {
+      mockClient.request.mockResolvedValue({} as VehicleActionResponse);
+      await repository.updateQuietLocations(fakeVin, fakeQuietLocations);
+    });
+
+    it('should PATCH the vehicle quiet-locations endpoint with the flags', () => {
+      expect(mockClient.request).toHaveBeenCalledWith(`/vehicles/${fakeVin}/quiet-locations`, {
+        body: JSON.stringify(fakeQuietLocations),
+        method: 'PATCH',
       });
     });
   });

@@ -7,12 +7,13 @@ import { AlertsService } from './alerts.service';
 import { AlertNotificationStateService } from './alert-notification-state.service';
 import { AlertNotificationRepository } from './alert-notification.repository';
 import { alertNotificationRepositoryRequirementsSymbol } from './interfaces/alert-notification-repository.requirements';
+import { VehicleLocationModule } from './quiet-locations/vehicle-location.module';
 import { ScheduledDataRetentionService } from './scheduled-data-retention.service';
 
 @Module({
   controllers: [AlertsController],
   exports: [AlertNotificationStateService, AlertsService],
-  imports: [TypeOrmModule.forFeature([AlertEvent])],
+  imports: [TypeOrmModule.forFeature([AlertEvent]), VehicleLocationModule],
   providers: [
     AlertNotificationStateService,
     AlertsService,

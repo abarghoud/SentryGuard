@@ -1,4 +1,4 @@
-import { BreakInDetection, OffensiveResponse, Vehicle, VehicleActionResponse } from '../entities';
+import { BreakInDetection, OffensiveResponse, QuietLocations, Vehicle, VehicleActionResponse } from '../entities';
 
 export interface GetVehiclesRequirements {
   execute(): Promise<Vehicle[]>;
@@ -32,4 +32,8 @@ export interface UpdateOffensiveResponseRequirements {
     vin: string,
     payload: { breakInOffensiveResponse?: OffensiveResponse; autoSentryEnabled?: boolean },
   ): Promise<VehicleActionResponse>;
+}
+
+export interface UpdateQuietLocationsRequirements {
+  execute(vin: string, quietLocations: QuietLocations): Promise<VehicleActionResponse>;
 }

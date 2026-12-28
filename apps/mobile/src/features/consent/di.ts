@@ -28,8 +28,8 @@ class DynamicConsentRepository implements ConsentRepositoryRequirements {
     return this.getRepo().acceptConsent(consent);
   }
 
-  public async getConsentText(locale?: string): Promise<ConsentTextResponse> {
-    return this.getRepo().getConsentText(locale);
+  public async getConsentText(locale?: string, acceptedVersion?: string): Promise<ConsentTextResponse> {
+    return this.getRepo().getConsentText(locale, acceptedVersion);
   }
 
   public async revokeConsent(): Promise<{ success: boolean }> {

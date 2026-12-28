@@ -19,6 +19,7 @@ import {
 import { OffensiveResponse } from '../features/vehicles/domain/entities';
 import { resolveAlertSound } from '../features/notifications/domain/alert-sounds';
 import { SoundSelectorModal } from './settings/SoundSelectorModal';
+import { QuietLocationsSection } from './vehicle-detail/components/QuietLocationsSection';
 import { AlertSoundTarget, VehicleAction } from './vehicle-detail/vehicle-detail.types';
 import { useVehicleDetail } from './vehicle-detail/use-vehicle-detail';
 import type { VehicleDetailScreenProps } from '../core/navigation';
@@ -46,9 +47,12 @@ export function VehicleDetailView({ vehicleId }: VehicleDetailViewProps): JSX.El
     isActionRunning,
     isBreakInDetectionVisible,
     isCounterMeasureConfigurable,
+    isQuietBreakInExtensionLocked,
     onBreakInReactionDelayChange,
     onBreakInSensitivityChange,
+    onToggleQuietLocation,
     openSoundSelector,
+    quietLocations,
     scopeMutation,
     setFeedback,
     setOpenSoundSelector,
@@ -224,6 +228,14 @@ export function VehicleDetailView({ vehicleId }: VehicleDetailViewProps): JSX.El
           </View>
         </ListSection>
       ) : null}
+
+      <QuietLocationsSection
+        isBreakInExtensionLocked={isQuietBreakInExtensionLocked}
+        isDisabled={isActionRunning}
+        onToggle={onToggleQuietLocation}
+        quietLocations={quietLocations}
+        t={t}
+      />
 
       {vehicle.break_in_monitoring_enabled && !vehicleCommandsAuthorized ? (
         <Surface style={styles.lockedCard}>

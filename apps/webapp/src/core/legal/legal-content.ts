@@ -20,7 +20,7 @@ export type LegalLocale = 'en' | 'fr';
 
 const CONTACT_EMAIL = 'hello@sentryguard.org';
 const LAST_UPDATED = '2026-06-04';
-const PRIVACY_LAST_UPDATED = '2026-06-15';
+const PRIVACY_LAST_UPDATED = '2026-12-27';
 
 const privacyEn: LegalDocument = {
   title: 'Privacy Policy',
@@ -33,6 +33,7 @@ const privacyEn: LegalDocument = {
       paragraphs: [
         'Account data: your email address and display name, obtained from Tesla when you sign in.',
         'Vehicle data strictly necessary to operate the service: vehicle identifier (VIN), Sentry Mode status, and security event metadata (date/time, event type).',
+        'If you enable quiet locations: a yes/no indication of whether the vehicle is at the Home, Work or a Favorite saved in its navigation, with the time it was reported. We never receive the vehicle\'s position or the address of these places.',
         'Notification data: your push notification token and notification preferences, and — if you link it — your Telegram chat identifier.',
         'Technical data: minimal logs and diagnostics used to operate, secure and troubleshoot the service.',
       ],
@@ -73,7 +74,7 @@ const privacyEn: LegalDocument = {
       paragraphs: [
         'You can delete your account at any time, directly from the app: open Settings, choose "Delete my account" and confirm. Deletion takes effect immediately and cannot be undone.',
         `If you cannot access the app, you can also request deletion by emailing ${CONTACT_EMAIL} from the address associated with your account; we will verify your identity before processing the request.`,
-        'When your account is deleted, we erase the personal data associated with it: your profile (email and display name), your encrypted Tesla access tokens, your vehicles and their monitoring configuration (VIN, Sentry Mode telemetry settings), your push notification tokens and notification preferences, any linked Telegram configuration, your security alert history, your sessions, and your consent records. The vehicle telemetry configuration registered with the Tesla Fleet API is removed as well.',
+        'When your account is deleted, we erase the personal data associated with it: your profile (email and display name), your encrypted Tesla access tokens, your vehicles and their monitoring configuration (VIN, Sentry Mode telemetry settings, quiet location settings and the yes/no indications received for them), your push notification tokens and notification preferences, any linked Telegram configuration, your security alert history, your sessions, and your consent records. The vehicle telemetry configuration registered with the Tesla Fleet API is removed as well.',
         'A limited set of data may be retained only where necessary to comply with legal, accounting or security obligations (for example minimal technical logs and encrypted backups), strictly for the duration those obligations require and for the time it remains present in our backup rotation, after which it is deleted or anonymized. We do not keep your data to re-create your account.',
       ],
     },
@@ -123,6 +124,7 @@ const privacyFr: LegalDocument = {
       paragraphs: [
         'Données de compte : votre adresse e-mail et votre nom d’affichage, obtenus auprès de Tesla lors de la connexion.',
         'Données véhicule strictement nécessaires au service : identifiant du véhicule (VIN), état du mode Sentinelle et métadonnées des événements de sécurité (date/heure, type d’événement).',
+        'Si vous activez les lieux calmes : une indication oui/non précisant si le véhicule se trouve au Domicile, au Travail ou à un Favori enregistré dans sa navigation, avec l’heure à laquelle elle a été transmise. Nous ne recevons jamais la position du véhicule ni l’adresse de ces lieux.',
         'Données de notification : votre jeton de notification push et vos préférences, et — si vous le liez — votre identifiant de discussion Telegram.',
         'Données techniques : journaux et diagnostics minimaux nécessaires au fonctionnement, à la sécurité et au dépannage du service.',
       ],
@@ -163,7 +165,7 @@ const privacyFr: LegalDocument = {
       paragraphs: [
         'Vous pouvez supprimer votre compte à tout moment, directement depuis l’application : ouvrez les Réglages, choisissez « Supprimer mon compte » puis confirmez. La suppression prend effet immédiatement et est irréversible.',
         `Si vous n’avez pas accès à l’application, vous pouvez aussi demander la suppression en écrivant à ${CONTACT_EMAIL} depuis l’adresse e-mail associée à votre compte ; nous vérifions votre identité avant de traiter la demande.`,
-        'Lorsque votre compte est supprimé, nous effaçons les données personnelles associées : votre profil (e-mail et nom d’affichage), vos jetons d’accès Tesla chiffrés, vos véhicules et leur configuration de surveillance (VIN, paramètres de télémétrie du mode Sentinelle), vos jetons de notification push et vos préférences de notification, votre configuration Telegram éventuelle, l’historique de vos alertes de sécurité, vos sessions et vos enregistrements de consentement. La configuration de télémétrie enregistrée auprès de l’API Tesla Fleet est également supprimée.',
+        'Lorsque votre compte est supprimé, nous effaçons les données personnelles associées : votre profil (e-mail et nom d’affichage), vos jetons d’accès Tesla chiffrés, vos véhicules et leur configuration de surveillance (VIN, paramètres de télémétrie du mode Sentinelle, réglages des lieux calmes et indications oui/non reçues pour eux), vos jetons de notification push et vos préférences de notification, votre configuration Telegram éventuelle, l’historique de vos alertes de sécurité, vos sessions et vos enregistrements de consentement. La configuration de télémétrie enregistrée auprès de l’API Tesla Fleet est également supprimée.',
         'Des données limitées peuvent être conservées uniquement lorsque cela est nécessaire pour respecter des obligations légales, comptables ou de sécurité (par exemple des journaux techniques minimaux et des sauvegardes chiffrées), strictement pour la durée imposée par ces obligations et le temps où elles subsistent dans notre rotation de sauvegardes, après quoi elles sont supprimées ou anonymisées. Nous ne conservons pas vos données pour recréer votre compte.',
       ],
     },

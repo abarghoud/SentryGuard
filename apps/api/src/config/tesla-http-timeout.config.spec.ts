@@ -19,11 +19,16 @@ describe('The Tesla HTTP timeout configuration', () => {
     beforeEach(() => {
       process.env = { ...originalEnv };
       delete process.env.TESLA_COMMAND_HTTP_TIMEOUT_MS;
+      delete process.env.TESLA_TELEMETRY_CONFIG_HTTP_TIMEOUT_MS;
       delete process.env.TESLA_TOKEN_REFRESH_HTTP_TIMEOUT_MS;
     });
 
     it('should bound vehicle commands to 15 seconds', () => {
       expect(loadConfig().TESLA_COMMAND_HTTP_TIMEOUT_MS).toBe(15_000);
+    });
+
+    it('should bound telemetry configuration requests to 15 seconds', () => {
+      expect(loadConfig().TESLA_TELEMETRY_CONFIG_HTTP_TIMEOUT_MS).toBe(15_000);
     });
 
     it('should bound the token refresh to 30 seconds', () => {
@@ -36,12 +41,17 @@ describe('The Tesla HTTP timeout configuration', () => {
       process.env = {
         ...originalEnv,
         TESLA_COMMAND_HTTP_TIMEOUT_MS: '3000',
+        TESLA_TELEMETRY_CONFIG_HTTP_TIMEOUT_MS: '8000',
         TESLA_TOKEN_REFRESH_HTTP_TIMEOUT_MS: '20000',
       };
     });
 
     it('should use the command timeout from the environment', () => {
       expect(loadConfig().TESLA_COMMAND_HTTP_TIMEOUT_MS).toBe(3_000);
+    });
+
+    it('should use the telemetry configuration timeout from the environment', () => {
+      expect(loadConfig().TESLA_TELEMETRY_CONFIG_HTTP_TIMEOUT_MS).toBe(8_000);
     });
 
     it('should use the refresh timeout from the environment', () => {

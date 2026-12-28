@@ -8,9 +8,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { TelemetryConfigService } from './telemetry-config.service';
+import { LocationFieldsTelemetryPatcher } from './location-fields-telemetry-patcher.service';
 import { Vehicle } from '../../entities/vehicle.entity';
 import { TELEMETRY_CONFIG } from './telemetry-config.constants';
+import { TelemetryFieldConfig } from './telemetry-config.types';
 import { extractErrorDetails } from './telemetry-config.helpers';
 
 const BREAK_IN_MONITORED_FIELDS = ['CenterDisplay', 'ChargePortLatch'];
@@ -25,7 +26,7 @@ export class BreakInMonitoringConfigService {
   private readonly logger = new Logger(BreakInMonitoringConfigService.name);
 
   constructor(
-    private readonly telemetryConfigService: TelemetryConfigService,
+    private readonly locationFieldsTelemetryPatcher: LocationFieldsTelemetryPatcher,
     @InjectRepository(Vehicle)
     private readonly vehicleRepository: Repository<Vehicle>
   ) {}
@@ -58,7 +59,7 @@ export class BreakInMonitoringConfigService {
       throw new NotFoundException('Vehicle not found');
     }
 
-    await this.pushBreakInMonitoringFields(vin, userId, enabled);
+    await this.pushBreakInMonitoringFields(vehicle, enabled);
 
     vehicle.break_in_monitoring_enabled = enabled;
     await this.vehicleRepository.save(vehicle);
@@ -67,20 +68,20 @@ export class BreakInMonitoringConfigService {
     return { success: true, message: `Break-in monitoring ${enabled ? 'enabled' : 'disabled'} successfully` };
   }
 
-  private async pushBreakInMonitoringFields(vin: string, userId: string, enabled: boolean): Promise<void> {
-    const result = await this.telemetryConfigService.patchTelemetryConfig(
-      vin,
-      userId,
-      this.buildFieldsToUpsert(enabled),
-      enabled ? [] : [...BREAK_IN_MONITORED_FIELDS]
-    );
+  private async pushBreakInMonitoringFields(vehicle: Vehicle, enabled: boolean): Promise<void> {
+    const result = await this.locationFieldsTelemetryPatcher.patch({
+      fieldsToDelete: enabled ? [] : [...BREAK_IN_MONITORED_FIELDS],
+      fieldsToUpsert: this.buildFieldsToUpsert(enabled),
+      userId: vehicle.userId,
+      vin: vehicle.vin,
+    });
 
     if (!result?.success) {
       throw new BadGatewayException('Failed to push telemetry configuration to Tesla');
     }
   }
 
-  private buildFieldsToUpsert(enabled: boolean): Record<string, { interval_seconds: number }> {
+  private buildFieldsToUpsert(enabled: boolean): Record<string, TelemetryFieldConfig> {
     if (!enabled) {
       return {};
     }

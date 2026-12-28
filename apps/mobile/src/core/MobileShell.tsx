@@ -13,8 +13,10 @@ import { useTheme } from './theme';
 import { MainScreen } from './shell/MainScreen';
 import { createNavigationTheme } from './shell/navigation-theme';
 import { resolveActiveRouteName } from './shell/navigation-logging';
+import { useMainStackScreenOptions } from './shell/use-main-stack-screen-options';
 import { AuthScreen } from '../screens/AuthScreen';
 import { ConsentScreen } from '../screens/ConsentScreen';
+import { DeleteAccountScreen } from '../screens/DeleteAccountScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { shouldRequestConsent } from '../screens/consent/consent-gate.helpers';
 import { getConsentStatusUseCase } from '../features/consent/di';
@@ -29,6 +31,7 @@ export function MobileShell(): JSX.Element {
   const session = useSession();
   const { colors, isDark } = useTheme();
   const { i18n } = useTranslation();
+  const mainStackScreenOptions = useMainStackScreenOptions();
   const onboardingQuery = useQuery({
     enabled: session.isReady && !!session.token,
     queryFn: () => getOnboardingStatusUseCase.execute(),
@@ -62,6 +65,7 @@ export function MobileShell(): JSX.Element {
   const isOnboardingComplete = onboardingQuery.data?.isComplete === true;
   const isOnboardingResolved = isOnboardingComplete || onboardingQuery.data?.isSkipped === true;
   const isConsentRequestNeeded = shouldRequestConsent(consentQuery.data, isOnboardingComplete);
+  const acceptedConsentVersion = consentQuery.data?.acceptedVersion;
   const activeShellGate = resolveActiveShellGate(!!session.token, isConsentRequestNeeded, isOnboardingResolved);
 
   useEffect(() => {
@@ -98,9 +102,14 @@ export function MobileShell(): JSX.Element {
       <Stack.Navigator screenOptions={{ contentStyle: { backgroundColor: colors.systemBackground }, headerShown: false }}>
         {session.token ? (
           isConsentRequestNeeded ? (
-            <Stack.Screen name="Main" options={{ animation: 'none' }}>
-              {() => <ConsentScreen onLogout={handleLogout} />}
-            </Stack.Screen>
+            <>
+              <Stack.Screen name="Main" options={{ animation: 'none' }}>
+                {() => <ConsentScreen acceptedVersion={acceptedConsentVersion} onLogout={handleLogout} />}
+              </Stack.Screen>
+              <Stack.Screen name="DeleteAccount" options={{ ...mainStackScreenOptions, headerShown: true, presentation: 'card' }}>
+                {() => <DeleteAccountScreen onLogout={handleLogout} />}
+              </Stack.Screen>
+            </>
           ) : isOnboardingResolved ? (
             <Stack.Screen name="Main" options={{ animation: 'none' }}>
               {() => <MainScreen onLogout={handleLogout} />}

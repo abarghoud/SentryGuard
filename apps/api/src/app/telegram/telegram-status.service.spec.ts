@@ -178,6 +178,64 @@ describe('The TelegramStatusService class', () => {
       });
     });
 
+    describe('When a vehicle has quiet locations enabled', () => {
+      const buildQuietVehicle = (overrides: Partial<Vehicle>): Vehicle =>
+        ({
+          display_name: 'My Model 3',
+          vin: 'VIN001',
+          sentry_mode_monitoring_enabled: true,
+          quiet_at_home: true,
+          quiet_at_work: false,
+          quiet_at_favorites: true,
+          quiet_includes_break_in: false,
+          ...overrides,
+        }) as Vehicle;
+
+      beforeEach(() => {
+        mockTelegramConfigRepository.findOne.mockResolvedValue({
+          userId: fakeUserId,
+          linked_at: new Date('2026-01-01'),
+          muted_until: null,
+          status: TelegramLinkStatus.LINKED,
+        });
+      });
+
+      it('should list the enabled quiet locations under the vehicle', async () => {
+        mockVehicleRepository.find.mockResolvedValue([buildQuietVehicle({})]);
+        const ctx = buildCtx();
+
+        await statusHandler(ctx);
+
+        expect(ctx.reply).toHaveBeenCalledWith(
+          expect.stringContaining('• My Model 3 — configStatusTelemetryActive\n   configStatusQuietLocations'),
+          undefined
+        );
+      });
+
+      it('should mention that break-in alerts are paused too when included', async () => {
+        mockVehicleRepository.find.mockResolvedValue([buildQuietVehicle({ quiet_includes_break_in: true })]);
+        const ctx = buildCtx();
+
+        await statusHandler(ctx);
+
+        expect(ctx.reply).toHaveBeenCalledWith(
+          expect.stringContaining('configStatusQuietLocationsWithBreakIn'),
+          undefined
+        );
+      });
+
+      it('should not add a quiet locations line when none is enabled', async () => {
+        mockVehicleRepository.find.mockResolvedValue([
+          buildQuietVehicle({ quiet_at_home: false, quiet_at_favorites: false, quiet_includes_break_in: true }),
+        ]);
+        const ctx = buildCtx();
+
+        await statusHandler(ctx);
+
+        expect(ctx.reply).toHaveBeenCalledWith(expect.not.stringContaining('configStatusQuiet'), undefined);
+      });
+    });
+
     describe('When the user is currently muted', () => {
       beforeEach(() => {
         mockTelegramConfigRepository.findOne.mockResolvedValue({

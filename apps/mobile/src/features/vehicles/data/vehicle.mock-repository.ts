@@ -2,9 +2,10 @@ import {
   DEFAULT_BREAK_IN_REACTION_DELAY_SECONDS,
   DEFAULT_BREAK_IN_SENSITIVITY,
   toBreakInDetectionFields,
+  toQuietLocationFields,
 } from '@sentryguard/vehicles-domain';
 
-import { BreakInDetection, OffensiveResponse, Vehicle, VehicleActionResponse } from '../domain/entities';
+import { BreakInDetection, OffensiveResponse, QuietLocations, Vehicle, VehicleActionResponse } from '../domain/entities';
 import { VehicleRepositoryRequirements } from '../domain/vehicle.repository.requirements';
 
 export class VehicleMockRepository implements VehicleRepositoryRequirements {
@@ -103,6 +104,13 @@ export class VehicleMockRepository implements VehicleRepositoryRequirements {
         matchingVehicle.break_in_auto_sentry_mode_enabled = payload.autoSentryEnabled;
       }
     }
+    return { message: 'success', success: true };
+  }
+
+  public async updateQuietLocations(vin: string, quietLocations: QuietLocations): Promise<VehicleActionResponse> {
+    this.vehicles = this.vehicles.map((vehicle) =>
+      vehicle.vin === vin ? { ...vehicle, ...toQuietLocationFields(quietLocations) } : vehicle
+    );
     return { message: 'success', success: true };
   }
 }

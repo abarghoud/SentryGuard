@@ -1,6 +1,6 @@
-import type { BreakInDetectionFields } from '@sentryguard/vehicles-domain';
+import type { BreakInDetectionFields, QuietLocationFields } from '@sentryguard/vehicles-domain';
 
-export type { BreakInDetection } from '@sentryguard/vehicles-domain';
+export type { BreakInDetection, QuietLocations } from '@sentryguard/vehicles-domain';
 
 export enum OffensiveResponse {
   Disabled = 'DISABLED',
@@ -8,7 +8,7 @@ export enum OffensiveResponse {
   Fart = 'FART',
 }
 
-export interface Vehicle extends BreakInDetectionFields {
+export interface Vehicle extends BreakInDetectionFields, QuietLocationFields {
   break_in_alert_sound?: string;
   break_in_monitoring_enabled?: boolean;
   break_in_offensive_response?: string;

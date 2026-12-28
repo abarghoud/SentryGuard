@@ -8,6 +8,7 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { TelegramService } from '../../telegram/telegram.service';
 import { UserLanguageService } from '../../user/user-language.service';
 import { AlertsService } from '../alerts.service';
+import { AlertSuppressionReason } from '../enums/alert-suppression-reason.enum';
 import { VehicleOwnerRepositoryRequirements } from '../interfaces/vehicle-owner-repository.requirements';
 import { LateSentrySummaryNotifier } from './late-sentry-summary-notifier.service';
 import { LateSentrySummary } from './late-sentry-summary.types';
@@ -103,7 +104,7 @@ describe('The LateSentrySummaryNotifier class', () => {
       });
 
       it('should leave one line in the owner alert history', () => {
-        expect(alertsService.recordAlreadyNotified).toHaveBeenCalledWith('user-1', fakeVin, AlertEventType.Sentry, AlertEventSeverity.Warning, 'Ma Tesla', false);
+        expect(alertsService.recordAlreadyNotified).toHaveBeenCalledWith('user-1', fakeVin, AlertEventType.Sentry, AlertEventSeverity.Warning, 'Ma Tesla');
       });
 
       it('should report the summary as notified', () => {
@@ -118,8 +119,19 @@ describe('The LateSentrySummaryNotifier class', () => {
         await service.notify(summary);
       });
 
-      it('should mark the history line as muted', () => {
-        expect(alertsService.recordAlreadyNotified).toHaveBeenCalledWith('user-1', fakeVin, AlertEventType.Sentry, AlertEventSeverity.Warning, 'Ma Tesla', true);
+      it('should record the history line as suppressed by the mute', () => {
+        expect(alertsService.recordSuppressed).toHaveBeenCalledWith(
+          'user-1',
+          fakeVin,
+          AlertEventType.Sentry,
+          AlertEventSeverity.Warning,
+          AlertSuppressionReason.Muted,
+          'Ma Tesla'
+        );
+      });
+
+      it('should not record it as a notified alert', () => {
+        expect(alertsService.recordAlreadyNotified).not.toHaveBeenCalled();
       });
     });
 

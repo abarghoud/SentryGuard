@@ -60,6 +60,18 @@ export class Vehicle {
   @Column({ type: 'smallint', default: DEFAULT_BREAK_IN_REACTION_DELAY_SECONDS })
   break_in_reaction_delay_seconds!: number;
 
+  @Column({ type: 'boolean', default: false })
+  quiet_at_home!: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  quiet_at_work!: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  quiet_at_favorites!: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  quiet_includes_break_in!: boolean;
+
   @CreateDateColumn()
   created_at!: Date;
 

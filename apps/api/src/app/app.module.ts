@@ -13,6 +13,11 @@ import { SentryAlertHandlerService } from './alerts/sentry/sentry-alert-handler.
 import { BreakInAlertHandlerService } from './alerts/break-in/break-in-alert-handler.service';
 import { BreakInEventTrackerService } from './alerts/break-in/break-in-event-tracker.service';
 import { VehicleBreakInDetectionSettingsService } from './alerts/break-in/vehicle-break-in-detection-settings.service';
+import { BreakInDetectionGroupResolver } from './alerts/break-in/break-in-detection-group-resolver.service';
+import { UserAlertRecorder } from './alerts/common/user-alert-recorder.service';
+import { VehicleLocationModule } from './alerts/quiet-locations/vehicle-location.module';
+import { VehicleLocationTracker } from './alerts/quiet-locations/vehicle-location-tracker.service';
+import { QuietLocationsModule } from './quiet-locations/quiet-locations.module';
 import { CounterMeasureNotifierService } from './alerts/break-in/counter-measure-notifier.service';
 import { LateSentryBacklog } from './alerts/sentry/late-sentry-backlog.service';
 import { LateSentryDetectionRepository } from './alerts/sentry/late-sentry-detection.repository';
@@ -20,8 +25,7 @@ import { LateSentrySummaryNotifier } from './alerts/sentry/late-sentry-summary-n
 import { LateSentrySummaryScheduler } from './alerts/sentry/late-sentry-summary-scheduler.service';
 import { SentryAwarePaceTracker } from './alerts/sentry/sentry-aware-pace-tracker.service';
 import { lateSentryDetectionRepositoryRequirementsSymbol } from './alerts/interfaces/late-sentry-detection-repository.requirements';
-import { VehicleOwnerRepository } from './alerts/common/vehicle-owner.repository';
-import { vehicleOwnerRepositoryRequirementsSymbol } from './alerts/interfaces/vehicle-owner-repository.requirements';
+import { VehicleOwnerModule } from './alerts/common/vehicle-owner.module';
 import { SentryModeStateTrackerService } from './offensive-response/sentry-mode-state-tracker.service';
 import { VehicleAlertNotifierService } from './alerts/common/vehicle-alert-notifier.service';
 import { UserAlertNotificationService } from './alerts/common/user-alert-notification.service';
@@ -91,6 +95,9 @@ const ociTransportStream = createOciTransportStream();
     OffensiveResponseModule,
     VehicleAlertSoundsModule,
     BreakInDetectionModule,
+    QuietLocationsModule,
+    VehicleLocationModule,
+    VehicleOwnerModule,
     AlertsModule,
     NotificationsModule,
     SupportersModule,
@@ -130,6 +137,7 @@ const ociTransportStream = createOciTransportStream();
     NotificationSweeperService,
     TelemetryValidationService,
     VehicleAlertNotifierService,
+    UserAlertRecorder,
     UserAlertNotificationService,
     AlertChannelDeliveryService,
     VehicleAlertSoundResolverService,
@@ -137,13 +145,13 @@ const ociTransportStream = createOciTransportStream();
     BreakInAlertHandlerService,
     BreakInEventTrackerService,
     VehicleBreakInDetectionSettingsService,
+    BreakInDetectionGroupResolver,
     CounterMeasureNotifierService,
     LateSentryBacklog,
     LateSentrySummaryNotifier,
     LateSentrySummaryScheduler,
     SentryAwarePaceTracker,
     { provide: lateSentryDetectionRepositoryRequirementsSymbol, useClass: LateSentryDetectionRepository },
-    { provide: vehicleOwnerRepositoryRequirementsSymbol, useClass: VehicleOwnerRepository },
     {
       provide: kafkaMessageHandler,
       useClass: TelemetryMessageHandlerService,
@@ -154,8 +162,9 @@ const ociTransportStream = createOciTransportStream();
         sentryHandler: SentryAlertHandlerService,
         breakInHandler: BreakInAlertHandlerService,
         sentryModeStateTracker: SentryModeStateTrackerService,
-      ) => [sentryHandler, breakInHandler, sentryModeStateTracker],
-      inject: [SentryAlertHandlerService, BreakInAlertHandlerService, SentryModeStateTrackerService],
+        vehicleLocationTracker: VehicleLocationTracker,
+      ) => [sentryHandler, breakInHandler, sentryModeStateTracker, vehicleLocationTracker],
+      inject: [SentryAlertHandlerService, BreakInAlertHandlerService, SentryModeStateTrackerService, VehicleLocationTracker],
     },
     KafkaLogContextService,
     {

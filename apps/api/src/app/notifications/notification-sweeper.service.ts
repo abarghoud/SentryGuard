@@ -118,7 +118,6 @@ export class NotificationSweeperService {
         correlationId: `sweep-${alert.id}`,
         deliveredChannels: alert.notification_delivered_channels,
         detectedAt: alert.created_at,
-        muted: alert.muted,
         severity: alert.severity,
         type: alert.type,
         userId: alert.userId,

@@ -6,5 +6,6 @@ export interface ConsentRevokedEvent {
 }
 
 export interface ConsentRevokedHandler {
+  handleAccountDeleted(event: ConsentRevokedEvent): Promise<void>;
   handleConsentRevoked(event: ConsentRevokedEvent): Promise<void>;
 }

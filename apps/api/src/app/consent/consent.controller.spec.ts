@@ -59,6 +59,7 @@ describe('The ConsentController class', () => {
 
     beforeEach(() => {
       mockResponse = {
+        changes: [],
         version: ConsentService.ACTIVE_VERSION,
         locale: 'en',
         text: 'consent text',
@@ -79,7 +80,7 @@ describe('The ConsentController class', () => {
       });
 
       it('should call service with default version and locale', () => {
-        expect(consentService.getConsentText).toHaveBeenCalledWith(ConsentService.ACTIVE_VERSION, 'en');
+        expect(consentService.getConsentText).toHaveBeenCalledWith(ConsentService.ACTIVE_VERSION, 'en', undefined);
       });
     });
 
@@ -94,15 +95,15 @@ describe('The ConsentController class', () => {
           appTitle: 'SentryGuard',
         };
         mockConsentService.getConsentText.mockReturnValue(mockResponse);
-        result = await controller.getConsentText('custom-version', 'fr');
+        result = await controller.getConsentText('custom-version', 'fr', 'accepted-version');
       });
 
       it('should return consent text response', () => {
         expect(result).toEqual(mockResponse);
       });
 
-      it('should call service with custom version and locale', () => {
-        expect(consentService.getConsentText).toHaveBeenCalledWith('custom-version', 'fr');
+      it('should call service with the custom version, the locale and the accepted version', () => {
+        expect(consentService.getConsentText).toHaveBeenCalledWith('custom-version', 'fr', 'accepted-version');
       });
     });
   });

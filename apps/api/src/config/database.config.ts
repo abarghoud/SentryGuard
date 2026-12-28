@@ -13,6 +13,7 @@ import { AlertEvent } from '../entities/alert-event.entity';
 import { UserSession } from '../entities/user-session.entity';
 import { Supporter } from '../entities/supporter.entity';
 import { LateSentryDetection } from '../entities/late-sentry-detection.entity';
+import { VehicleLocationFlag } from '../entities/vehicle-location-flag.entity';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -67,7 +68,7 @@ export const getDatabaseConfig = (): TypeOrmModuleOptions => {
     username: databaseUser,
     password: databasePassword,
     database: databaseName,
-    entities: [User, Vehicle, TelegramConfig, UserConsent, Waitlist, FeatureAnnouncement, UserDismissedAnnouncement, NotificationPreferences, PushDeviceToken, AlertEvent, UserSession, Supporter, LateSentryDetection],
+    entities: [User, Vehicle, TelegramConfig, UserConsent, Waitlist, FeatureAnnouncement, UserDismissedAnnouncement, NotificationPreferences, PushDeviceToken, AlertEvent, UserSession, Supporter, LateSentryDetection, VehicleLocationFlag],
     synchronize,
     migrationsRun,
     migrations: ['dist/migrations/*.js'],

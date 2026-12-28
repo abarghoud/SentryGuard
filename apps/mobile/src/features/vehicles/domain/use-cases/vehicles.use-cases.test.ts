@@ -1,7 +1,7 @@
 import { mock, MockProxy } from 'jest-mock-extended';
 import { BreakInSensitivity } from '@sentryguard/vehicles-domain';
 
-import { OffensiveResponse, Vehicle, VehicleActionResponse } from '../entities';
+import { OffensiveResponse, QuietLocations, Vehicle, VehicleActionResponse } from '../entities';
 import { VehicleRepositoryRequirements } from '../vehicle.repository.requirements';
 import {
   ConfigureTelemetryUseCase,
@@ -11,6 +11,7 @@ import {
   UpdateAlertSoundsUseCase,
   UpdateBreakInDetectionUseCase,
   UpdateOffensiveResponseUseCase,
+  UpdateQuietLocationsUseCase,
 } from './vehicles.use-cases';
 
 describe('The vehicles use cases', () => {
@@ -132,6 +133,19 @@ describe('The vehicles use cases', () => {
       it('should return the repository response', () => {
         expect(result).toBe(expectedResponse);
       });
+    });
+  });
+
+  describe('The UpdateQuietLocationsUseCase class', () => {
+    const fakeQuietLocations: QuietLocations = { favorites: true, home: false, includeBreakIn: false, work: false };
+
+    beforeEach(async () => {
+      mockRepository.updateQuietLocations.mockResolvedValue({ message: 'ok' } as VehicleActionResponse);
+      await new UpdateQuietLocationsUseCase(mockRepository).execute(fakeVin, fakeQuietLocations);
+    });
+
+    it('should save the quiet locations of the vehicle', () => {
+      expect(mockRepository.updateQuietLocations).toHaveBeenCalledWith(fakeVin, fakeQuietLocations);
     });
   });
 });

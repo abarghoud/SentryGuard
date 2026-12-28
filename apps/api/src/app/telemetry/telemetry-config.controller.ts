@@ -89,10 +89,7 @@ export class TelemetryConfigController {
     this.logger.log(
       `🗑️ Deleting telemetry configuration for VIN: ${vin} (user: ${userId})`
     );
-    const result = await this.telemetryConfigService.deleteTelemetryConfig(
-      vin,
-      userId
-    );
+    const result = await this.sentryModeConfigService.removeTelemetry(vin, userId);
 
     if (!result.success) {
       throw new BadGatewayException(result.message);

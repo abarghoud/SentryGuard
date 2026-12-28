@@ -12,6 +12,7 @@ import { TelegramService } from '../../telegram/telegram.service';
 import { TelegramDeliveryResult } from '../../telegram/telegram.types';
 import { UserLanguageService } from '../../user/user-language.service';
 import { AlertsService } from '../alerts.service';
+import { AlertSuppressionReason } from '../enums/alert-suppression-reason.enum';
 import type { VehicleOwnerRepositoryRequirements } from '../interfaces/vehicle-owner-repository.requirements';
 import { vehicleOwnerRepositoryRequirementsSymbol } from '../interfaces/vehicle-owner-repository.requirements';
 import { VehicleOwner } from '../interfaces/vehicle-owner.types';
@@ -110,11 +111,22 @@ export class LateSentrySummaryNotifier {
 
   private async recordHistory({ owner, summary }: LateSentrySummaryNotice): Promise<void> {
     try {
-      const isMuted = await this.notificationsService.isMuted(owner.userId);
-      await this.alertsService.recordAlreadyNotified(owner.userId, summary.vin, AlertEventType.Sentry, AlertEventSeverity.Warning, owner.displayName, isMuted);
+      await this.recordSummary(owner, summary.vin);
     } catch (error) {
       this.logger.warn(`[SENTRY_LATE_SUMMARY_ERROR] user ${owner.userId} VIN ${summary.vin}: summary missing from the alert history: ${new CaughtError(error).describe()}`);
     }
+  }
+
+  private async recordSummary(owner: VehicleOwner, vin: string): Promise<void> {
+    const { displayName, userId } = owner;
+    const isMuted = await this.notificationsService.isMuted(userId);
+
+    if (isMuted) {
+      await this.alertsService.recordSuppressed(userId, vin, AlertEventType.Sentry, AlertEventSeverity.Warning, AlertSuppressionReason.Muted, displayName);
+      return;
+    }
+
+    await this.alertsService.recordAlreadyNotified(userId, vin, AlertEventType.Sentry, AlertEventSeverity.Warning, displayName);
   }
 
   private logOutcome({ owner, summary }: LateSentrySummaryNotice, outcomes: Record<string, ChannelOutcome>): void {

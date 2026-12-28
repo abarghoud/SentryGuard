@@ -12,7 +12,7 @@ jest.mock('../../core/theme-storage', () => ({
 import { Alert } from 'react-native';
 
 import { lightColors } from '../../core/theme';
-import { AlertEvent, AlertEventSeverity, AlertEventType } from '../../features/alerts/domain/entities';
+import { AlertEvent, AlertEventSeverity, AlertEventType, AlertSuppressionReason } from '../../features/alerts/domain/entities';
 import {
   AlertFilter,
   confirmClearAlerts,
@@ -117,8 +117,22 @@ describe('The resolveAlertIcon() function', () => {
 
   describe('When the alert is warning and muted', () => {
     it('should return the bell slash icon', () => {
+      const mutedAlert = {
+        ...createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning),
+        suppression_reason: AlertSuppressionReason.Muted,
+      };
+      const icon = resolveAlertIcon(mutedAlert);
+
+      expect(icon).toBe('bell.slash.fill');
+    });
+  });
+
+  describe('When an older API only reports the muted flag', () => {
+    it('should still return the bell slash icon', () => {
       const mutedAlert = { ...createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning), muted: true };
-      expect(resolveAlertIcon(mutedAlert)).toBe('bell.slash.fill');
+      const icon = resolveAlertIcon(mutedAlert);
+
+      expect(icon).toBe('bell.slash.fill');
     });
   });
 });
@@ -172,6 +186,24 @@ describe('The isAlertUnread() function', () => {
       expect(isAlertUnread(alert, alert.created_at)).toBe(false);
     });
   });
+
+  describe('When the alert was not sent because the car was at a quiet location', () => {
+    it('should never mark the alert as unread', () => {
+      const quietAlert = { ...alert, suppression_reason: AlertSuppressionReason.QuietLocation };
+      const isUnread = isAlertUnread(quietAlert, null);
+
+      expect(isUnread).toBe(false);
+    });
+  });
+
+  describe('When the alert was not sent because the user muted alerts', () => {
+    it('should still mark the alert as unread, so the user sees what happened meanwhile', () => {
+      const mutedAlert = { ...alert, suppression_reason: AlertSuppressionReason.Muted };
+      const isUnread = isAlertUnread(mutedAlert, null);
+
+      expect(isUnread).toBe(true);
+    });
+  });
 });
 
 describe('The countUnreadAlerts() function', () => {
@@ -181,6 +213,18 @@ describe('The countUnreadAlerts() function', () => {
       const unreadAlert = createAlert(AlertEventType.BreakIn, AlertEventSeverity.Critical);
 
       expect(countUnreadAlerts([readAlert, unreadAlert], '2026-06-09T12:00:00.000Z')).toBe(1);
+    });
+  });
+
+  describe('When an unread alert was not sent because the car was at a quiet location', () => {
+    it('should not count it', () => {
+      const quietAlert = {
+        ...createAlert(AlertEventType.Sentry, AlertEventSeverity.Warning),
+        suppression_reason: AlertSuppressionReason.QuietLocation,
+      };
+      const unreadAlert = createAlert(AlertEventType.BreakIn, AlertEventSeverity.Critical);
+
+      expect(countUnreadAlerts([quietAlert, unreadAlert], '2026-06-09T12:00:00.000Z')).toBe(1);
     });
   });
 });

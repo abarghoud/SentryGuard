@@ -1,9 +1,27 @@
+import { QuietLocationOwner } from '../alerts/quiet-locations/quiet-location.types';
+
 /**
  * Delete telemetry configuration response
  */
 export interface DeleteTelemetryConfigResponse {
   success: boolean;
   message: string;
+}
+
+export interface TelemetryFieldConfig {
+  interval_seconds: number;
+  resend_interval_seconds?: number;
+}
+
+export interface TelemetryFieldPatch {
+  fieldsToDelete: string[];
+  fieldsToUpsert: Record<string, TelemetryFieldConfig>;
+}
+
+export interface LocationAwareTelemetryPatch extends TelemetryFieldPatch {
+  ownerSettingsToSave?: QuietLocationOwner;
+  userId: string;
+  vin: string;
 }
 
 /**
@@ -14,9 +32,7 @@ export interface TelemetryConfig {
     hostname: string;
     ca: string;
     fields: {
-      [key: string]: {
-        interval_seconds: number;
-      };
+      [key: string]: TelemetryFieldConfig;
     };
     [key: string]: unknown;
   } | null;
@@ -33,7 +49,7 @@ export interface TelemetryConfigRequest {
     ca: string;
     hostname: string;
     port: number;
-    fields: Record<string, { interval_seconds: number }>;
+    fields: Record<string, TelemetryFieldConfig>;
   };
   vins: string[];
 }
@@ -88,6 +104,10 @@ export interface TeslaVehicleWithStatus extends TeslaVehicle {
   break_in_alert_sound: string;
   break_in_sensitivity: string;
   break_in_reaction_delay_seconds: number;
+  quiet_at_home: boolean;
+  quiet_at_work: boolean;
+  quiet_at_favorites: boolean;
+  quiet_includes_break_in: boolean;
   key_paired: boolean;
   vehicle_command_protocol_required?: boolean;
 }

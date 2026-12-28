@@ -1,6 +1,7 @@
 import * as Linking from 'expo-linking';
 
 import { virtualKeyStore } from '../../core/api';
+import { AlertSuppression } from '../../features/alerts/domain/alert-suppression';
 import { AlertEvent } from '../../features/alerts/domain/entities';
 import { Vehicle } from '../../features/vehicles/domain/entities';
 
@@ -114,6 +115,15 @@ export function formatRelativeAlertTime(value: string, now: number, t: Translati
     return t('common.hoursAgo', { count: Math.floor(elapsedMinutes / MINUTES_PER_HOUR) });
   }
   return t('common.daysAgo', { count: Math.floor(elapsedMinutes / MINUTES_PER_DAY) });
+}
+
+export function formatLatestAlertDetail(alert: AlertEvent, now: number, t: TranslationFunction): string {
+  const vehicleName = alert.vehicle_display_name ?? alert.vin;
+  const relativeTime = formatRelativeAlertTime(alert.created_at, now, t);
+  const suppressionBadge = new AlertSuppression(alert).findBadge();
+  const details = suppressionBadge ? [vehicleName, relativeTime, t(suppressionBadge.labelKey)] : [vehicleName, relativeTime];
+
+  return details.join(' · ');
 }
 
 const MILLISECONDS_PER_MINUTE = 60000;

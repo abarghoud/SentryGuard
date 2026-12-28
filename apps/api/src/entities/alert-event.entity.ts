@@ -1,4 +1,5 @@
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { AlertSuppressionReason } from '../app/alerts/enums/alert-suppression-reason.enum';
 import { NotificationChannel } from '../app/alerts/enums/notification-channel.enum';
 
 export enum AlertEventSeverity {
@@ -55,6 +56,9 @@ export class AlertEvent {
 
   @Column({ type: 'boolean', default: false })
   muted!: boolean;
+
+  @Column({ type: 'enum', enum: AlertSuppressionReason, nullable: true })
+  suppression_reason?: AlertSuppressionReason | null;
 
   @CreateDateColumn()
   created_at!: Date;

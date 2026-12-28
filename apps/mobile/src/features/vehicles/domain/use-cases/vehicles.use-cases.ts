@@ -1,4 +1,4 @@
-import { BreakInDetection, OffensiveResponse, Vehicle, VehicleActionResponse } from '../entities';
+import { BreakInDetection, OffensiveResponse, QuietLocations, Vehicle, VehicleActionResponse } from '../entities';
 import { VehicleRepositoryRequirements } from '../vehicle.repository.requirements';
 import {
   ConfigureTelemetryRequirements,
@@ -8,6 +8,7 @@ import {
   UpdateAlertSoundsRequirements,
   UpdateBreakInDetectionRequirements,
   UpdateOffensiveResponseRequirements,
+  UpdateQuietLocationsRequirements,
 } from './vehicles.use-cases.requirements';
 
 export class GetVehiclesUseCase implements GetVehiclesRequirements {
@@ -69,5 +70,13 @@ export class UpdateOffensiveResponseUseCase implements UpdateOffensiveResponseRe
     payload: { breakInOffensiveResponse?: OffensiveResponse; autoSentryEnabled?: boolean },
   ): Promise<VehicleActionResponse> {
     return this.repository.updateOffensiveResponse(vin, payload);
+  }
+}
+
+export class UpdateQuietLocationsUseCase implements UpdateQuietLocationsRequirements {
+  public constructor(private readonly repository: VehicleRepositoryRequirements) {}
+
+  public async execute(vin: string, quietLocations: QuietLocations): Promise<VehicleActionResponse> {
+    return this.repository.updateQuietLocations(vin, quietLocations);
   }
 }

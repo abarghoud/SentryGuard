@@ -49,7 +49,7 @@ export class UserAlertNotificationService {
 
   public async notify(payload: AlertNotifierPayload): Promise<void> {
     try {
-      await this.executeUserNotification(payload);
+      await this.handleActiveNotification(payload);
     } catch (error) {
       await this.recordFailure(payload, error);
       if (!(error instanceof AlertChannelDeliveryError && error.isDeferral)) {
@@ -77,14 +77,6 @@ export class UserAlertNotificationService {
 
   private logUnexpectedNotificationError(payload: AlertNotifierPayload, error: unknown): void {
     this.logger.error(`[NOTIFICATION_ERROR] Failed to send ${payload.type} to user ${payload.userId} for VIN ${payload.vin}: ${new CaughtError(error).describe()}`);
-  }
-
-  private async executeUserNotification(payload: AlertNotifierPayload): Promise<void> {
-    if (payload.muted) {
-      await this.handleMutedNotification(payload);
-      return;
-    }
-    await this.handleActiveNotification(payload);
   }
 
   private async handleMutedNotification(payload: AlertNotifierPayload): Promise<void> {

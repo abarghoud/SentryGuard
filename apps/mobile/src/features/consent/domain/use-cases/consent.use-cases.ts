@@ -18,8 +18,8 @@ export class GetConsentStatusUseCase implements GetConsentStatusRequirements {
 export class GetConsentTextUseCase implements GetConsentTextRequirements {
   public constructor(private readonly repository: ConsentRepositoryRequirements) {}
 
-  public async execute(locale?: string): Promise<ConsentTextResponse> {
-    return this.repository.getConsentText(locale);
+  public async execute(locale?: string, acceptedVersion?: string): Promise<ConsentTextResponse> {
+    return this.repository.getConsentText(locale, acceptedVersion);
   }
 }
 
