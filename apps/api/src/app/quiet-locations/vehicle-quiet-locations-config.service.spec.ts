@@ -1,4 +1,4 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, NotFoundException } from '@nestjs/common';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { Repository } from 'typeorm';
 
@@ -242,20 +242,28 @@ describe('The VehicleQuietLocationsConfigService class', () => {
     });
 
     describe('When the vehicle does not belong to the user', () => {
-      let result: UpdateQuietLocationsResult;
+      let act: () => Promise<UpdateQuietLocationsResult>;
 
-      beforeEach(async () => {
+      beforeEach(() => {
         mockVehicleRepository.findOne.mockResolvedValue(null);
 
-        result = await service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
+        act = async () => await service.updateQuietLocations(fakeUserId, fakeVin, fakeDto);
       });
 
-      it('should return an unsuccessful result', () => {
-        expect(result).toStrictEqual({ success: false });
+      it('should answer that the vehicle is not found', async () => {
+        await expect(act()).rejects.toThrow(NotFoundException);
       });
 
-      it('should not read anything from Tesla', () => {
+      it('should not read anything from Tesla', async () => {
+        await act().catch(() => undefined);
+
         expect(mockTelemetryConfigService.checkTelemetryConfig).not.toHaveBeenCalled();
+      });
+
+      it('should not save any setting', async () => {
+        await act().catch(() => undefined);
+
+        expect(mockVehicleRepository.update).not.toHaveBeenCalled();
       });
     });
   });

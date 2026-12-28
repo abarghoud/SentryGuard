@@ -1,4 +1,4 @@
-import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
@@ -22,7 +22,7 @@ export class VehicleQuietLocationsConfigService {
     const vehicle = await this.vehicleRepository.findOne({ where: { userId, vin } });
 
     if (!vehicle) {
-      return { success: false };
+      throw new NotFoundException('Vehicle not found');
     }
 
     const settings = this.toSettings(dto);
