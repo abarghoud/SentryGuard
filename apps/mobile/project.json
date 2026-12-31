@@ -6,62 +6,35 @@
   "tags": ["scope:mobile", "type:app"],
   "targets": {
     "start": {
-      "executor": "nx:run-commands",
       "dependsOn": ["sync-deps"],
       "options": {
-        "cwd": "apps/mobile",
-        "command": "npx expo start --port 8081"
+        "args": ["--port", "8081"]
       }
     },
     "serve": {
-      "executor": "nx:run-commands",
       "dependsOn": ["sync-deps"],
       "options": {
-        "cwd": "apps/mobile",
-        "command": "npx expo start --web --port 3002"
+        "args": ["--port", "3002"]
       }
     },
     "run-ios": {
-      "executor": "nx:run-commands",
-      "dependsOn": ["sync-deps"],
-      "options": {
-        "cwd": "apps/mobile",
-        "command": "npx expo run:ios"
-      }
+      "dependsOn": ["sync-deps"]
     },
     "run-android": {
-      "executor": "nx:run-commands",
-      "dependsOn": ["sync-deps"],
-      "options": {
-        "cwd": "apps/mobile",
-        "command": "npx expo run:android"
-      }
+      "dependsOn": ["sync-deps"]
     },
     "build": {
-      "executor": "@nx/expo:build",
-      "dependsOn": ["sync-deps"],
-      "options": {}
+      "dependsOn": ["sync-deps"]
     },
     "export": {
-      "executor": "nx:run-commands",
+      "cache": false,
       "dependsOn": ["sync-deps"],
-      "outputs": ["{projectRoot}/dist"],
       "options": {
-        "cwd": "apps/mobile",
-        "command": "npx expo export --platform all --output-dir dist"
+        "args": ["--platform", "all", "--output-dir", "dist"]
       }
     },
     "prebuild": {
-      "executor": "nx:run-commands",
-      "dependsOn": ["sync-deps"],
-      "options": {
-        "cwd": "apps/mobile",
-        "command": "npx expo prebuild"
-      }
-    },
-    "install": {
-      "executor": "@nx/expo:install",
-      "options": {}
+      "dependsOn": ["sync-deps"]
     },
     "sync-deps": {
       "executor": "@nx/expo:sync-deps",
@@ -71,13 +44,6 @@
       "executor": "nx:run-commands",
       "options": {
         "command": "tsc --build apps/mobile/tsconfig.app.json"
-      }
-    },
-    "test": {
-      "executor": "@nx/jest:jest",
-      "outputs": ["{workspaceRoot}/coverage/apps/mobile"],
-      "options": {
-        "jestConfig": "apps/mobile/jest.config.js"
       }
     }
   }

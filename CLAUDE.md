@@ -479,7 +479,8 @@ By the time messages reach the API consumer they are **JSON** (the fleet-telemet
 This is an Nx monorepo. Key points:
 - Always run tasks through Nx: `npx nx <target> <project>` (and `nx run-many`, `nx affected`)
 - Use `nx affected` for CI optimization
-- Project configurations in `apps/*/project.json` (the webapp uses inferred Next.js targets — no `project.json`)
+- Nx 24: most targets are inferred by the plugins listed in `nx.json`; `apps/*/project.json` holds overrides and custom targets (the webapp has none, its overrides are in the `nx` key of its `package.json`)
+- `affected.legacy: true` keeps `nx affected` selecting whole projects, as before Nx 24. CI uses `run-many`, not `affected`
 - Use Nx MCP tools when available for workspace analysis (`nx_workspace`, `nx_project_details`, `nx_docs`)
 - Module boundaries are enforced via `@nx/enforce-module-boundaries` in `eslint.config.mjs` (currently one permissive `*` constraint — no scope/type partitioning yet)
 - **Vitest tooling is installed but unused** — every project actually runs Jest (`@swc/jest`)
@@ -498,7 +499,8 @@ This is an Nx monorepo. Key points:
 - Only **mobile** is currently typecheck-gated in CI; api/webapp typecheck is not yet enforced
 - **The signed Android build sets `TMPDIR` to `runner.temp`** (`mobile-build.yml`): on `ubuntu-26.04`, which `ubuntu-latest` is moving to, `/tmp` is a RAM-backed tmpfs with a ~7.8 GB quota ([actions/runner-images#14777](https://github.com/actions/runner-images/issues/14777)), and `eas build --local` keeps its whole working copy there (repo, a second `node_modules`, Gradle outputs for 4 ABIs), so it failed with "Disk quota exceeded". `runner.temp` is on the root disk, as `/tmp` was on 24.04
 - **iOS CI builds run Xcode 27.1 on GitHub's `xcode-27` runner image** (`mobile-build.yml`, `runs-on: xcode-27`, `xcode-version: '27.1'`): only an Xcode 27.1 build fills the iPhone Duo's inner display, and `macos-latest` stops at Xcode 26.6 (October 2026). That image is a GitHub preview on macOS 27 and may queue; move back to `macos-latest` once it ships Xcode 27.1 or later. Expo SDK 58 needs Xcode 26.4+. Building locally with Xcode 27 works: `npx expo prebuild` generates the UIScene life cycle (`SceneDelegate.swift`) that iOS 27 SDK builds need to launch on iOS 27
-- **Mobile Nx targets call the Expo CLI directly** (`nx:run-commands` with `npx expo …` in `apps/mobile/project.json`): the `@nx/expo` 22.x executors fork `@expo/cli/build/bin/cli`, which no longer exists in Expo SDK 58. For the same reason `metro.config.js` does not use `withNxMetro`: it forces Metro's `projectRoot` to the monorepo root, and Expo 58 then resolves the app's Babel config against the wrong folder. Expo's own monorepo support resolves the `@sentryguard/*` workspace libs
+- **Mobile Nx targets are inferred by `@nx/expo/plugin`** (registered in `nx.json`), which runs the `expo` CLI directly; `apps/mobile/project.json` only adds the ports (`8081`, `3002`), the export flags and `sync-deps`. `export` sets `cache: false` on purpose: Metro inlines `EXPO_PUBLIC_*`, which Nx does not hash, so a cached bundle could carry another environment's API URL. `metro.config.js` does not use `withNxMetro`: Expo's own monorepo support already resolves the `@sentryguard/*` workspace libs
+- **`nx migrate` proposes more than Nx**: from 22 to 24.1 it also moved TypeScript to 6, ESLint to 10 and Vitest to 5, prepared NestJS 12 (whose Jest support needs Node 24.9+), and added `@expo/metro ~56`, older than the SDK 58 in use. Prune `package.json` and `migrations.json` before `--run-migrations`, and never let it change the Expo or React Native versions
 - **Node 22.13+** is required (Expo SDK 58 / React Native 0.87+); CI uses Node 22
 
 ## Additional Documentation
