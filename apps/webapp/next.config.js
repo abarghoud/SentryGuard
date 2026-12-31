@@ -1,8 +1,5 @@
 //@ts-check
 
- 
-const { composePlugins, withNx } = require('@nx/next');
-
 const retiredDashboardPaths = [
   '/dashboard',
   '/dashboard/:path*',
@@ -15,10 +12,9 @@ const retiredDashboardPaths = [
 ];
 
 /**
- * @type {import('@nx/next/plugins/with-nx').WithNxOptions}
+ * @type {import('next').NextConfig}
  **/
 const nextConfig = {
-  nx: {},
   output: process.env.VERCEL ? undefined : 'standalone',
   images: {
     remotePatterns: [
@@ -70,11 +66,4 @@ const nextConfig = {
   },
 };
 
-const plugins = [
-  withNx,
-];
-
-const composedConfig = composePlugins(...plugins)(nextConfig);
-delete composedConfig.eslint;
-
-module.exports = composedConfig;
+module.exports = nextConfig;

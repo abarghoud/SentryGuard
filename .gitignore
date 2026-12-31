@@ -95,3 +95,4 @@ fleet-telemetry/certs/
 **/android/build/
 **/ios/build/
 
+.nx/migrate-runs
