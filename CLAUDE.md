@@ -108,6 +108,7 @@ npx nx extract-i18n api
 # Extract i18n strings from WebApp
 npx nx extract-i18n webapp
 ```
+`extract-i18n api` only adds keys: some are chosen at runtime (push titles and bodies, telemetry status) and cannot be found in the code, so nothing is removed (`keepRemoved: true`). Delete dead keys by hand. New keys get the key itself in English and an empty string to translate in French.
 
 ### Database Migrations (run from `apps/api`)
 ```bash
