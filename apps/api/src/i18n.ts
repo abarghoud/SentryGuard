@@ -20,6 +20,7 @@ i18n.init({
   fallbackLng: 'en',
   defaultNS: 'common',
   resources,
+  returnEmptyString: false,
 });
 
 export default i18n;

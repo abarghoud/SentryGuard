@@ -168,7 +168,7 @@ Not Expo Router — uses `@react-navigation` (bottom tabs: Dashboard / Alerts / 
 - **Auth sessions**: server-side JWT sessions (`UserSessionService`, SHA-256 hash, max 5/user); token refresh on a cron with a Postgres advisory `DistributedLockService`.
 - **Clean architecture (mobile)**: `features/<domain>/{domain,data,presentation,di.ts}` + TanStack Query + a hand-rolled `ApiClient`. `@sentryguard/telegram-domain` and `@sentryguard/vehicles-domain` are used by the mobile app.
 - **Cloudflare**: `CloudflareThrottlerGuard` extracts real IPs from `CF-Connecting-IP` in production (X-Forwarded-For and X-Real-IP are ignored in production to prevent spoofing). In development all standard proxy headers are considered.
-- **i18n**: web + API use i18next, mobile uses react-i18next. Extract with `npx nx extract-i18n api` / `npx nx extract-i18n webapp`.
+- **i18n**: web + API use i18next, mobile uses react-i18next. Extract with `npx nx extract-i18n api` / `npx nx extract-i18n webapp`. The API extraction only adds keys (some are chosen at runtime): delete dead ones by hand.
 
 ## Test Patterns
 

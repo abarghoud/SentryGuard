@@ -3,11 +3,8 @@ module.exports = {
   input: 'src/**/*.{ts,tsx}',
   functions: ['t'],
   defaultNamespace: 'common',
-  ns: ['common'],
-  nsSeparator: '___NAMESPACE_SEPARATOR___',
+  namespaceSeparator: false,
   keySeparator: false,
-  useKeysAsDefaultValue: true,
-  resetDefaultValueLocale: 'en',
   sort: true,
   indentation: 2,
   locales: ['en', 'fr'],
@@ -18,7 +15,7 @@ module.exports = {
 
     return '';
   },
-  keepRemoved: false,
+  keepRemoved: true,
   lexers: {
     ts: ['JavascriptLexer'],
     tsx: ['JavascriptLexer'],
